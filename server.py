@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Intent Canvas probe server: serves the UI and proxies sketch analysis to a model provider."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -178,20 +179,38 @@ def format_card(card):
     return '\n'.join(lines)
 
 
-def dispatch_to_kanban(card, hermes_bin='hermes'):
+def dispatch_to_kanban(card, hermes_bin='hermes', sketch_path=None, transcript='', repo=None):
+    repo = repo or str(ROOT)
     title = 'Intent Canvas: ' + ((card.get('purpose') or 'sketch')[:90])
-    body = (format_card(card) + '\n\nDemo dispatch from the Intent Canvas probe. '
-            'Treat the card above as the task. Do not make external changes; briefly '
-            'confirm the plan you would follow and what you would build.')
+    body = format_card(card) + '\n\n'
+    if transcript:
+        body += 'What the user said while sketching:\n' + transcript.strip()[:4000] + '\n\n'
+    if sketch_path:
+        body += f'The hand-drawn sketch is attached to this task ({Path(sketch_path).name}). Read it before changing anything.\n\n'
+    body += ('You are authorized to IMPLEMENT this change in this repository.\n'
+             'Rules:\n'
+             '- Work only in this git worktree. Do not touch other projects or ~/.hermes.\n'
+             '- Keep the change small and reversible. Do not push and do not open a pull request.\n'
+             '- Start the app (python server.py --mock --port <free port>) and confirm the page loads and the changed flow works. '
+             'Visual confirmation matters: a headless check alone is not enough.\n'
+             '- Report what changed, which files, how you verified it, and anything you could not verify.')
     digest = hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
     command = [hermes_bin, 'kanban', 'create', title,
-               '--body', body, '--assignee', 'default', '--workspace', 'scratch',
+               '--body', body, '--assignee', 'default',
+               '--workspace', 'worktree:' + repo, '--branch', 'wt/intent-' + digest[:8],
                '--max-retries', '1', '--idempotency-key', 'intent-canvas-' + digest, '--json']
-    done = subprocess.run(command, capture_output=True, text=True, timeout=90)
+    done = subprocess.run(command, capture_output=True, text=True, timeout=120)
     if done.returncode:
         raise RuntimeError((done.stderr or done.stdout)[-300:])
     data = json.loads(done.stdout)
-    return {'task_id': data['id'], 'status': data['status']}
+    result = {'task_id': data['id'], 'status': data['status']}
+    if sketch_path:
+        attached = subprocess.run([hermes_bin, 'kanban', 'attach', data['id'], str(sketch_path)],
+                                  capture_output=True, text=True, timeout=60)
+        result['sketch_attached'] = attached.returncode == 0
+        if attached.returncode:
+            result['attach_error'] = (attached.stderr or attached.stdout)[-200:]
+    return result
 
 
 def task_status(task_id, hermes_bin='hermes'):
@@ -211,6 +230,40 @@ def task_status(task_id, hermes_bin='hermes'):
             'run_summary': runs[-1].get('summary') if runs else None}
 
 
+def discover_repos(roots):
+    """Git repositories one level under each root, by folder name."""
+    repos = {}
+    for root in roots:
+        try:
+            children = sorted(Path(root).iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if child.name.startswith('.') or not child.is_dir():
+                continue
+            if (child / '.git').exists():
+                repos.setdefault(child.name, str(child.resolve()))
+    return repos
+
+
+def ensure_project(name, create_root):
+    """Create a git repo for a new project if it does not exist, and return its path."""
+    if not name or len(name) > 40 or not all(c.isalnum() or c in '-_' for c in name):
+        raise ValueError('a project name is letters, numbers, dashes or underscores')
+    target = Path(create_root).expanduser() / name
+    if not (target / '.git').exists():
+        target.mkdir(parents=True, exist_ok=True)
+        readme = target / 'README.md'
+        if not readme.exists():
+            readme.write_text(f'# {name}\n\nStarted from an Intent Canvas sketch.\n', encoding='utf-8')
+        subprocess.run(['git', 'init', '-q', str(target)], check=True, timeout=30)
+        subprocess.run(['git', '-C', str(target), 'add', '.'], check=True, timeout=30)
+        subprocess.run(['git', '-C', str(target), '-c', 'user.name=Ahmed Abduljawad',
+                        '-c', 'user.email=125431874+abduljawada@users.noreply.github.com',
+                        'commit', '-qm', 'chore: start project from intent canvas'], check=True, timeout=30)
+    return str(target.resolve())
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'IntentCanvas/0.1'
     mock_only = False
@@ -219,6 +272,8 @@ class Handler(BaseHTTPRequestHandler):
     model = ''
     dispatch_mode = 'file'
     hermes_bin = 'hermes'
+    repos = {}
+    create_root = ''
 
     def log_message(self, fmt, *args):
         print('%s - %s' % (self.address_string(), fmt % args), flush=True)
@@ -272,6 +327,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # report the failure instead of a vague status
                 self.send_json({'error': f'{type(exc).__name__}: {str(exc)[:200]}'}, 502)
             return
+        if path == '/api/repos':
+            self.send_json({'repos': [{'name': k, 'path': v} for k, v in sorted(self.repos.items())],
+                            'create_root': self.create_root})
+            return
         if path in ('/', '/index.html'):
             target = STATIC / 'index.html'
         elif path.startswith('/static/'):
@@ -319,10 +378,28 @@ class Handler(BaseHTTPRequestHandler):
                 record = {'id': 'd_' + str(int(time.time() * 1000)), 'at': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'card': card}
                 with DISPATCHES.open('a', encoding='utf-8') as handle:
                     handle.write(json.dumps(record, ensure_ascii=False) + '\n')
+                sketch_path = None
+                image = payload.get('image') or ''
+                if image.startswith('data:image/png;base64,'):
+                    SESSIONS.mkdir(parents=True, exist_ok=True)
+                    sketch_path = SESSIONS / (record['id'] + '-sketch.png')
+                    sketch_path.write_bytes(base64.b64decode(image.split(',', 1)[1]))
                 result = {'ok': True, 'id': record['id']}
-                if self.dispatch_mode == 'kanban':
+                target = str(payload.get('repo') or '')
+                repo_path = None
+                if target.startswith('new:'):
                     try:
-                        result.update(dispatch_to_kanban(card, self.hermes_bin))
+                        repo_path = ensure_project(target[4:], self.create_root)
+                    except Exception as exc:  # the card is still saved locally
+                        result.update({'ok': False, 'error': f'{type(exc).__name__}: {str(exc)[:200]}'})
+                elif target:
+                    repo_path = self.repos.get(target)
+                    if not repo_path:
+                        result.update({'ok': False, 'error': 'unknown project: ' + target})
+                if self.dispatch_mode == 'kanban' and result.get('ok'):
+                    try:
+                        result.update(dispatch_to_kanban(card, self.hermes_bin, sketch_path=sketch_path,
+                                                         transcript=payload.get('transcript') or '', repo=repo_path))
                     except Exception as exc:  # the card is still saved locally
                         result.update({'ok': False, 'error': f'{type(exc).__name__}: {str(exc)[:200]}'})
                 self.send_json(result)
@@ -348,6 +425,10 @@ def main():
                         help='kanban creates a real Hermes task on approval')
     parser.add_argument('--hermes-bin', default='hermes',
                         help='the hermes executable used for kanban dispatch')
+    parser.add_argument('--root', action='append', default=[],
+                        help='directory to discover git projects in (repeatable)')
+    parser.add_argument('--create-root', default=str(Path.home() / 'projects'),
+                        help='where a new project is created')
     args = parser.parse_args()
 
     provider = PROVIDERS.get(args.provider, {})
@@ -365,6 +446,11 @@ def main():
     SESSIONS.mkdir(parents=True, exist_ok=True)
     Handler.dispatch_mode = args.dispatch
     Handler.hermes_bin = args.hermes_bin
+    roots = args.root or [str(Path.home() / 'projects'), str(Path.home() / 'Work'),
+                          str(Path.home() / 'games'), '/mnt/ssd/projects']
+    Handler.repos = discover_repos(roots)
+    Handler.create_root = args.create_root
+    Path(Handler.create_root).expanduser().mkdir(parents=True, exist_ok=True)
     Handler.base_url = base_url
     Handler.model = model
     Handler.mock_only = args.mock

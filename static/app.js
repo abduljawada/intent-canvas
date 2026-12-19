@@ -551,7 +551,8 @@ $('approve').onclick = async () => {
   const card = currentCard();
   try {
     const res = await fetch('/api/dispatch', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ card }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card, image: ink.toDataURL('image/png'), transcript: state.transcript, session_id: sessionId, repo: $('target').value }),
     });
     const data = await res.json();
     $('approve').textContent = data.ok ? 'Dispatched ✓' : 'Dispatch failed';
@@ -587,6 +588,27 @@ function pollTask(taskId) {
   tick();
 }
 
+/* ---------- target picker ---------- */
+async function loadTargets() {
+  try {
+    const res = await fetch('/api/repos');
+    const data = await res.json();
+    const select = $('target');
+    select.replaceChildren();
+    for (const repo of data.repos || []) select.add(new Option(repo.name, repo.name));
+    select.add(new Option('+ New project…', '__new__'));
+    if ([...select.options].some((o) => o.value === 'intent-canvas')) select.value = 'intent-canvas';
+  } catch (e) { /* an empty select falls back to the server's default project */ }
+}
+$('target').onchange = () => {
+  if ($('target').value !== '__new__') return;
+  const name = prompt('New project name (letters, numbers, dashes):');
+  if (!name) { $('target').value = $('target').options[0]?.value || ''; return; }
+  const option = new Option(name + ' (new)', 'new:' + name);
+  $('target').add(option);
+  $('target').value = option.value;
+};
+
 /* ---------- test hook ---------- */
 window.__test = {
   addStroke(points) { state.strokes.push({ points, color: '#f4efe2', width: 3 }); redrawInk(); },
@@ -607,3 +629,4 @@ window.__test = {
 resize();
 drawGhost();
 setMic(false);
+loadTargets();

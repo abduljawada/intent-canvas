@@ -23,6 +23,10 @@ header {
 .tag { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); border: 1px solid #4a5540; padding: 1px 5px; border-radius: 9px; vertical-align: middle; }
 .status { color: var(--muted); flex: 1; min-width: 80px; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+header select {
+  font: inherit; color: var(--cream); background: var(--olive-2);
+  border: 1px solid #4a5540; border-radius: 7px; padding: 6px 8px; max-width: 180px;
+}
 button {
   font: inherit; color: var(--cream); background: var(--olive-2);
   border: 1px solid #4a5540; border-radius: 7px; padding: 6px 10px; cursor: pointer;
