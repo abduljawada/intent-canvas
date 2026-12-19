@@ -9,6 +9,7 @@ const state = {
   transcript: '', lastSpeech: 0, muted: false, analyzing: false,
   ghostVisible: true, arrowMode: false, speaking: false, replaying: false, events: [],
   strokeSeq: 0, utterances: [], speechStart: 0, lastAnchorAt: 0, micBlocked: false, micWanted: false,
+  forceAfterAbort: false,
 };
 
 function log(type, data = {}) {
@@ -276,6 +277,8 @@ function buildAnchors() {
   });
 }
 
+let activeController = null;
+
 async function analyze(extra = {}) {
   if (state.analyzing) {
     showError('Still waiting for the previous answer. Press Finish card to force the card, or wait.');
@@ -286,6 +289,8 @@ async function analyze(extra = {}) {
   setAnalyze('thinking');
   log('analyze', { correction: !!extra.correction, forceCard: !!extra.forceCard });
   const controller = new AbortController();
+  activeController = controller;
+  let wasAborted = false;
   const abortTimer = setTimeout(() => controller.abort(), 150000);
   try {
     const res = await fetch('/api/analyze', {
@@ -312,16 +317,34 @@ async function analyze(extra = {}) {
     state.lastAnchorAt = now();
     log('analyzed', { annotations: state.annotations, questions: state.questions, done: !!data.done });
   } catch (e) {
-    const message = e.name === 'AbortError' ? 'The model took too long. Try again, or press Finish card.' : String(e);
+    wasAborted = e.name === 'AbortError';
+    const message = wasAborted ? 'The model took too long. Try again, or press Finish card.' : String(e);
     showError(message);
     log('error', { message });
   } finally {
     clearTimeout(abortTimer);
     state.analyzing = false;
+    if (activeController === controller) activeController = null;
+    if (state.forceAfterAbort && wasAborted) {
+      state.forceAfterAbort = false;
+      finishCard();
+    }
   }
 }
 
-function finishCard() { analyze({ forceCard: true }); }
+function finishCard() {
+  if (state.analyzing) {
+    state.forceAfterAbort = true;
+    if (activeController) activeController.abort();
+    return;
+  }
+  $('finish').disabled = true;
+  $('finish').textContent = 'Finishing…';
+  analyze({ forceCard: true }).finally(() => {
+    $('finish').disabled = false;
+    $('finish').textContent = 'Finish card';
+  });
+}
 
 function showError(text) {
   setAnalyze('error');
