@@ -78,6 +78,13 @@ def parse_json(text):
 
 def build_text(payload):
     lines = [f"Transcript: {payload.get('transcript') or '(nothing spoken yet)'}"]
+    anchors = payload.get('anchors') or []
+    if anchors:
+        lines.append('Anchored utterances (spoken while these strokes were being drawn; bbox is normalized like the annotations):')
+        for a in anchors[:6]:
+            box = a.get('bbox')
+            where = (' bbox ' + str([round(v, 3) for v in box])) if box else ' (no stroke was active)'
+            lines.append(f"- \"{a.get('text', '')}\" -> strokes {a.get('strokes')}{where}")
     if payload.get('annotations'):
         lines.append('Previous annotations: ' + json.dumps(payload['annotations'], ensure_ascii=False))
     if payload.get('card'):

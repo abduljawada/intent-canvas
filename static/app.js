@@ -8,6 +8,7 @@ const state = {
   strokes: [], current: null, annotations: [], questions: [], card: null,
   transcript: '', lastSpeech: 0, muted: false, analyzing: false,
   ghostVisible: true, arrowMode: false, speaking: false, replaying: false, events: [],
+  strokeSeq: 0, utterances: [], speechStart: 0, lastAnchorAt: 0,
 };
 
 function log(type, data = {}) {
@@ -64,6 +65,7 @@ ink.addEventListener('pointerdown', (e) => {
     points: [pt(e)],
     color: state.arrowMode ? '#d0664f' : '#f4efe2',
     width: state.arrowMode ? 2.5 : 3,
+    startedAt: now(),
   };
   $('hint').style.display = 'none';
 });
@@ -87,7 +89,9 @@ function endStroke() {
   state.current = null;
   if (s.points.length < 2) return;
   state.strokes.push(s);
-  log('stroke', { points: s.points, color: s.color, width: s.width });
+  s.id = ++state.strokeSeq;
+  s.endedAt = now();
+  log('stroke', { id: s.id, points: s.points, color: s.color, width: s.width, startedAt: s.startedAt, endedAt: s.endedAt });
   if (state.arrowMode) {
     setArrowMode(false);
     pendingCorrection = { tip: s.points[s.points.length - 1], snapshot: state.transcript.length };
@@ -149,19 +153,23 @@ if (SR) {
   rec.interimResults = true;
   rec.lang = 'en-US';
   rec.onresult = (e) => {
+    const at = now();
+    if (!state.speechStart) state.speechStart = at;
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const t = e.results[i][0].transcript;
       if (e.results[i].isFinal) {
         const finalText = t.trim();
         state.transcript += (state.transcript ? ' ' : '') + finalText;
+        state.utterances.push({ text: finalText, start: state.speechStart || at, end: at });
+        state.speechStart = 0;
         log('transcript', { text: state.transcript });
         maybeVoiceCommand(finalText);
       } else {
         interim += t;
       }
     }
-    state.lastSpeech = now();
+    state.lastSpeech = at;
     renderTranscript(interim);
   };
   rec.onend = () => { if (!state.muted && !state.speaking) { try { rec.start(); } catch (e) { /* already started */ } } };
@@ -230,6 +238,28 @@ function scheduleAnalysis() {
 
 function setAnalyze(label) { $('analyzeState').textContent = label; }
 
+function strokeBox(s) {
+  const r = ink.getBoundingClientRect();
+  const xs = s.points.map((p) => p[0]), ys = s.points.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return [x / r.width, y / r.height, (Math.max(...xs) - x) / r.width, (Math.max(...ys) - y) / r.height];
+}
+function unionBox(boxes) {
+  const x = Math.min(...boxes.map((b) => b[0])), y = Math.min(...boxes.map((b) => b[1]));
+  const x2 = Math.max(...boxes.map((b) => b[0] + b[2])), y2 = Math.max(...boxes.map((b) => b[1] + b[3]));
+  return [x, y, x2 - x, y2 - y];
+}
+function buildAnchors() {
+  const utterances = state.utterances.filter((u) => u.end > state.lastAnchorAt);
+  const strokes = state.strokes.filter((s) => s.id && (s.endedAt || now()) > state.lastAnchorAt);
+  return utterances.map((u) => {
+    const hit = strokes.filter((s) => s.startedAt <= u.end && (s.endedAt || now()) >= u.start);
+    return hit.length
+      ? { text: u.text, strokes: hit.map((s) => s.id), bbox: unionBox(hit.map(strokeBox)), bbox_space: 'normalized' }
+      : { text: u.text, strokes: [], bbox: null };
+  });
+}
+
 async function analyze(extra = {}) {
   if (state.analyzing) return;
   if (!state.strokes.length && !state.transcript.trim() && !extra.correction) return;
@@ -244,6 +274,7 @@ async function analyze(extra = {}) {
         transcript: state.transcript,
         annotations: state.annotations,
         card: state.card,
+        anchors: buildAnchors(),
         ...extra,
       }),
     });
@@ -257,6 +288,7 @@ async function analyze(extra = {}) {
     }
     if (data.card) showCard(data.card, data.confidence);
     setAnalyze(data.done ? 'card ready' : 'idle');
+    state.lastAnchorAt = now();
     log('analyzed', { annotations: state.annotations, questions: state.questions, done: !!data.done });
   } catch (e) {
     setAnalyze('error');
@@ -467,6 +499,8 @@ window.__test = {
   analyze,
   voiceCommand: (text) => maybeVoiceCommand(text),
   replay,
+  utterance: (text) => state.utterances.push({ text, start: now() - 500, end: now() }),
+  anchors: () => buildAnchors(),
   strokeCount: () => state.strokes.length,
   state: () => ({
     sessionId, strokes: state.strokes.length, annotations: state.annotations,

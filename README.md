@@ -31,6 +31,7 @@ Open http://127.0.0.1:8770 (or the Pi's address from another device).
 
 - Draw with a pen or mouse. The ink layer holds your strokes.
 - The transcript comes from the browser's speech recognition, or type into the box.
+- Each utterance is timestamped against the strokes being drawn, so "this box" is sent to the model as an anchor: the stroke id and its normalized box, not just ambiguous words.
 - After a pen-lift pause (2 s) with no speech for 1.5 s, the sketch and transcript go to `/api/analyze`.
 - The model returns annotations (labels, arrows, questions) drawn on the ghost layer, plus optional questions spoken aloud.
 - **Arrow correction:** enable it, draw an arrow at a region, and speak. The client sends a crop around the arrow tip plus the correction.
@@ -48,7 +49,7 @@ Open http://127.0.0.1:8770 (or the Pi's address from another device).
 
 In a real browser against the mock model: sketch input, pause-triggered analysis, ghost annotations, questions, intent card, editing, dispatch, arrow correction, undo, clear and ghost toggle.
 
-Also verified: the voice-approval command handler, pen check-mark approval with synthetic pen events, and replay restoring the session from the server-side log. A real Kanban dispatch created task `t_9641c5a0` and the gateway worker started it; the card overlay showed its live status.
+Also verified: the voice-approval command handler, pen check-mark approval with synthetic pen events, and replay restoring the session from the server-side log. A real Kanban dispatch created task `t_9641c5a0` and the gateway worker started it; the card overlay showed its live status. Stroke/speech anchoring was verified in the outgoing payload: an utterance spoken while a box was drawn was attached to that stroke with its normalized bbox.
 
 With the real model through the app: two calls on 19 December 2026 returned valid annotations with normalized boxes, sensible questions, and a complete editable intent card (about 25 seconds for the card).
 
