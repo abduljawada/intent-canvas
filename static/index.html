@@ -7,24 +7,42 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <div class="brand">Intent Canvas <span class="tag">probe</span></div>
-    <div id="status" class="status">ready</div>
-    <select id="target" title="Where approved cards are dispatched"></select>
-    <div class="actions">
-      <button id="undo" title="Undo the last stroke">Undo</button>
-      <button id="clear" title="Clear the canvas">Clear</button>
-      <button id="arrowMode" title="Point at a region and speak a correction">Arrow correction</button>
-      <button id="ghostToggle" title="Show or hide the AI layer">Hide AI layer</button>
-      <button id="replay" title="Replay this session from the server log">Replay</button>
-      <button id="mute" title="Mute the microphone">Mute mic</button>
-    </div>
-  </header>
   <main>
     <div id="canvasWrap">
       <canvas id="ink" aria-label="Your sketch"></canvas>
       <canvas id="ghost" aria-hidden="true"></canvas>
       <div id="hint">Sketch a dashboard and explain it out loud.</div>
+
+      <div class="hud">
+        <div class="brand">Intent Canvas <span class="tag">probe</span></div>
+        <div id="status" class="status">ready</div>
+      </div>
+
+      <button id="panelToggle" class="fab" title="Show or hide the assistant panel" aria-expanded="true">☰</button>
+
+      <aside id="panel">
+        <div class="panelHead">
+          <span class="panelTitle">Assistant</span>
+          <button id="panelClose" class="iconBtn" title="Hide panel">✕</button>
+        </div>
+        <div class="panelControls">
+          <select id="target" title="Where approved cards are dispatched"></select>
+          <button id="undo" title="Undo the last stroke">Undo</button>
+          <button id="clear" title="Clear the canvas">Clear</button>
+          <button id="arrowMode" title="Point at a region and speak a correction">Arrow correction</button>
+          <button id="ghostToggle" title="Show or hide the AI layer">Hide AI layer</button>
+          <button id="replay" title="Replay this session from the server log">Replay</button>
+        </div>
+        <div class="row"><span id="analyzeState" class="pill">idle</span></div>
+        <div id="transcript" class="transcript" aria-live="polite"></div>
+        <form id="textForm">
+          <input id="typed" placeholder="Type instead of speaking…" autocomplete="off">
+        </form>
+        <button id="analyze" class="wide">Analyze now</button>
+        <button id="finish" class="wide">Finish card</button>
+        <div id="questions" class="questions"></div>
+      </aside>
+
       <div id="card" class="card hidden">
         <div class="cardHead">
           <strong>Intent card</strong>
@@ -41,17 +59,26 @@
         </div>
         <div id="taskState" class="taskState"></div>
       </div>
+
+      <div id="toolbar" class="toolbar" role="toolbar" aria-label="Whiteboard tools">
+        <button id="penTool" class="tool active" title="Pen: one size, one color">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3.2-.8L18.6 7.8a2 2 0 0 0 0-2.8l-.6-.6a2 2 0 0 0-2.8 0L3.8 15.8 3 19z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="6.5" r="1.4" fill="currentColor"/></svg>
+          <span>Pen <i class="penDot" title="One size, one color"></i></span>
+        </button>
+        <button id="eraserTool" class="tool" title="Eraser: remove strokes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5H20M6.2 16.8l-2.4-2.4a1.8 1.8 0 0 1 0-2.5l7.6-7.6a1.8 1.8 0 0 1 2.5 0l3.6 3.6a1.8 1.8 0 0 1 0 2.5l-6.4 6.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Eraser</span>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="mute" class="tool" title="Toggle microphone">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span id="muteLabel">Mic</span>
+        </button>
+        <div class="micStatus" title="Microphone status">
+          <span id="micState" class="pill">mic off</span>
+        </div>
+      </div>
     </div>
-    <aside id="panel">
-      <div class="row"><span id="micState" class="pill">mic off</span><span id="analyzeState" class="pill">idle</span></div>
-      <div id="transcript" class="transcript" aria-live="polite"></div>
-      <form id="textForm">
-        <input id="typed" placeholder="Type instead of speaking… (Enter to send)" autocomplete="off">
-      </form>
-      <button id="analyze" class="wide">Analyze now</button>
-      <button id="finish" class="wide">Finish card</button>
-      <div id="questions" class="questions"></div>
-    </aside>
   </main>
   <script src="/static/app.js"></script>
 </body>

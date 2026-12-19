@@ -9,7 +9,7 @@ const state = {
   transcript: '', interim: '', lastSpeech: 0, muted: false, analyzing: false,
   ghostVisible: true, arrowMode: false, speaking: false, replaying: false, events: [],
   strokeSeq: 0, utterances: [], speechStart: 0, lastAnchorAt: 0, micBlocked: false, micWanted: false,
-  forceAfterAbort: false,
+  forceAfterAbort: false, tool: 'pen',
 };
 
 function log(type, data = {}) {
@@ -56,8 +56,39 @@ function redrawInk() {
 }
 
 let penActive = 0;
+let erasing = false, erasedCount = 0;
+
+function distToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+function strokeHits(s, x, y, r) {
+  const reach = r + (s.width || 3) / 2;
+  if (s.points.length === 1) return Math.hypot(s.points[0][0] - x, s.points[0][1] - y) <= reach;
+  for (let i = 1; i < s.points.length; i++) {
+    const [ax, ay] = s.points[i - 1], [bx, by] = s.points[i];
+    if (distToSegment(x, y, ax, ay, bx, by) <= reach) return true;
+  }
+  return false;
+}
+function eraseAt([x, y]) {
+  const before = state.strokes.length;
+  state.strokes = state.strokes.filter((s) => !strokeHits(s, x, y, 14));
+  const removed = before - state.strokes.length;
+  if (removed) { erasedCount += removed; redrawInk(); }
+}
+
 ink.addEventListener('pointerdown', (e) => {
   clearTimeout(timer);
+  if (state.tool === 'eraser') {
+    erasing = true; erasedCount = 0;
+    try { ink.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+    eraseAt(pt(e));
+    return;
+  }
   if (e.pointerType === 'touch' && now() - penActive < 700) return;
   if (e.pointerType === 'pen') penActive = now();
   try { ink.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
@@ -71,6 +102,7 @@ ink.addEventListener('pointerdown', (e) => {
 });
 
 ink.addEventListener('pointermove', (e) => {
+  if (erasing) { eraseAt(pt(e)); return; }
   if (!state.current) return;
   if (e.pointerType === 'touch' && now() - penActive < 700) return;
   const p = pt(e);
@@ -84,6 +116,11 @@ ink.addEventListener('pointermove', (e) => {
 });
 
 function endStroke() {
+  if (erasing) {
+    erasing = false;
+    if (erasedCount) log('erase', { count: erasedCount });
+    return;
+  }
   if (!state.current) return;
   const s = state.current;
   state.current = null;
@@ -101,7 +138,7 @@ function endStroke() {
   }
 }
 ink.addEventListener('pointerup', endStroke);
-ink.addEventListener('pointercancel', () => { state.current = null; });
+ink.addEventListener('pointercancel', () => { state.current = null; erasing = false; });
 
 /* ---------- AI ghost layer ---------- */
 function arrow(ctx, x1, y1, x2, y2) {
@@ -203,7 +240,7 @@ function makeRecognition() {
       state.micWanted = false;
       setMic(false);
       $('micState').textContent = 'mic blocked';
-      $('mute').textContent = 'Try mic';
+      $('muteLabel').textContent = 'Try mic';
     }
   };
   return r;
@@ -229,19 +266,20 @@ function startMic() {
   if (!rec || state.micWanted) return;
   state.micWanted = true;
   state.micBlocked = false;
-  $('mute').textContent = 'Mute mic';
+  $('muteLabel').textContent = 'Mute mic';
   $('micState').textContent = 'mic starting';
   try { rec.start(); } catch (e) { /* already started */ }
 }
 function stopMic() {
   state.micWanted = false;
   try { rec && rec.stop(); } catch (e) { /* already stopped */ }
-  $('mute').textContent = 'Unmute mic';
+  $('muteLabel').textContent = 'Unmute mic';
   setMic(false);
 }
 function setMic(on) {
   $('micState').textContent = on ? 'mic on' : 'mic off';
   $('micState').classList.toggle('on', on);
+  $('mute').classList.toggle('active', on);
 }
 function toggleMic() { state.micWanted ? stopMic() : startMic(); }
 
@@ -513,6 +551,22 @@ async function replay() {
 }
 
 /* ---------- controls ---------- */
+function setTool(tool) {
+  state.tool = tool;
+  $('penTool').classList.toggle('active', tool === 'pen');
+  $('eraserTool').classList.toggle('active', tool === 'eraser');
+  ink.style.cursor = tool === 'eraser' ? 'cell' : 'crosshair';
+}
+$('penTool').onclick = () => setTool('pen');
+$('eraserTool').onclick = () => setTool('eraser');
+
+function setPanel(open) {
+  $('panel').classList.toggle('collapsed', !open);
+  $('panelToggle').setAttribute('aria-expanded', String(open));
+}
+$('panelToggle').onclick = () => setPanel($('panel').classList.contains('collapsed'));
+$('panelClose').onclick = () => setPanel(false);
+
 function setArrowMode(on) {
   state.arrowMode = on;
   $('arrowMode').classList.toggle('active', on);
@@ -547,7 +601,11 @@ function submitText() {
 }
 $('textForm').onsubmit = (e) => { e.preventDefault(); submitText(); };
 $('discard').onclick = () => { $('card').classList.add('hidden'); state.card = null; log('discard'); };
+let dispatching = false;
 $('approve').onclick = async () => {
+  if (dispatching) return;
+  dispatching = true;
+  $('approve').disabled = true;
   const card = currentCard();
   try {
     const res = await fetch('/api/dispatch', {
@@ -556,7 +614,7 @@ $('approve').onclick = async () => {
     });
     const data = await res.json();
     $('approve').textContent = data.ok ? 'Dispatched ✓' : 'Dispatch failed';
-    $('approve').disabled = true;
+    $('approve').disabled = !!data.ok;
     log('dispatch', { ok: !!data.ok, id: data.id, task_id: data.task_id || null });
     if (data.task_id) {
       $('taskState').textContent = 'Task ' + data.task_id + ' · dispatched, waiting for the worker…';
@@ -565,7 +623,10 @@ $('approve').onclick = async () => {
     }
   } catch (e) {
     $('approve').textContent = 'Dispatch failed';
+    $('approve').disabled = false;
     log('error', { message: String(e) });
+  } finally {
+    dispatching = false;
   }
 };
 
@@ -619,6 +680,8 @@ window.__test = {
   utterance: (text) => state.utterances.push({ text, start: now() - 500, end: now() }),
   anchors: () => buildAnchors(),
   strokeCount: () => state.strokes.length,
+  tool: () => state.tool,
+  setTool,
   state: () => ({
     sessionId, strokes: state.strokes.length, annotations: state.annotations,
     questions: state.questions, card: state.card, transcript: state.transcript,
