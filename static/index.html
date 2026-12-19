@@ -38,24 +38,23 @@
           <button id="finish">Finish card</button>
         </div>
         <div id="questions" class="questions"></div>
+        <div id="card" class="card hidden">
+          <div class="cardHead">
+            <strong>Intent card</strong>
+            <span id="confidence"></span>
+          </div>
+          <label>Purpose <input id="cardPurpose"></label>
+          <label>Region map <textarea id="cardRegions" rows="3"></textarea></label>
+          <label>Constraints <textarea id="cardConstraints" rows="2"></textarea></label>
+          <label>Deliverable <textarea id="cardDeliverable" rows="2"></textarea></label>
+          <label>Acceptance <textarea id="cardAcceptance" rows="2"></textarea></label>
+          <div class="cardActions">
+            <button id="approve">Approve &amp; dispatch</button>
+            <button id="discard">Discard</button>
+          </div>
+          <div id="taskState" class="taskState"></div>
+        </div>
       </aside>
-
-      <div id="card" class="card hidden">
-        <div class="cardHead">
-          <strong>Intent card</strong>
-          <span id="confidence"></span>
-        </div>
-        <label>Purpose <input id="cardPurpose"></label>
-        <label>Region map <textarea id="cardRegions" rows="3"></textarea></label>
-        <label>Constraints <textarea id="cardConstraints" rows="2"></textarea></label>
-        <label>Deliverable <textarea id="cardDeliverable" rows="2"></textarea></label>
-        <label>Acceptance <textarea id="cardAcceptance" rows="2"></textarea></label>
-        <div class="cardActions">
-          <button id="approve">Approve &amp; dispatch</button>
-          <button id="discard">Discard</button>
-        </div>
-        <div id="taskState" class="taskState"></div>
-      </div>
 
       <div id="toolbar" class="toolbar" role="toolbar" aria-label="Whiteboard tools">
         <button id="penTool" class="tool active" title="Pen: one size, one color">

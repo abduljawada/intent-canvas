@@ -119,10 +119,9 @@ button.wide { width: 100%; margin: 4px 0; }
 
 /* ---------- intent card ---------- */
 .card {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(560px, 92%); max-height: calc(100% - 150px); overflow-y: auto; z-index: 20;
+  flex: none; width: 100%; margin-top: 4px;
   background: #ffffff; color: #232323; border: 1px solid var(--line);
-  border-radius: 12px; padding: 16px; box-shadow: 0 18px 60px rgba(0, 0, 0, .18);
+  border-radius: 12px; padding: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .06);
 }
 .card.hidden { display: none; }
 .cardHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
