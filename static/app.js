@@ -188,8 +188,13 @@ if (SR) {
 }
 
 function maybeVoiceCommand(text) {
-  if ($('card').classList.contains('hidden')) return;
   const t = text.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if ($('card').classList.contains('hidden')) {
+    if (/^(done|finish|finished|make the card|thats it|that s it)$/.test(t)) {
+      log('voice_command', { command: 'finish' }); finishCard();
+    }
+    return;
+  }
   if (/^(approve|approved|dispatch|send it|go ahead|looks good)$/.test(t)) {
     log('voice_command', { command: 'approve' }); $('approve').click();
   } else if (/^(discard|cancel|reject)$/.test(t)) {
@@ -272,14 +277,19 @@ function buildAnchors() {
 }
 
 async function analyze(extra = {}) {
-  if (state.analyzing) return;
+  if (state.analyzing) {
+    showError('Still waiting for the previous answer. Press Finish card to force the card, or wait.');
+    return;
+  }
   if (!state.strokes.length && !state.transcript.trim() && !extra.correction) return;
   state.analyzing = true;
   setAnalyze('thinking');
-  log('analyze', { correction: !!extra.correction });
+  log('analyze', { correction: !!extra.correction, forceCard: !!extra.forceCard });
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 150000);
   try {
     const res = await fetch('/api/analyze', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({
         image: ink.toDataURL('image/png'),
         transcript: state.transcript,
@@ -290,7 +300,7 @@ async function analyze(extra = {}) {
       }),
     });
     const data = await res.json();
-    if (data.error) { setAnalyze('error'); log('error', { message: data.error }); return; }
+    if (data.error) { showError(data.error); log('error', { message: data.error }); return; }
     if (Array.isArray(data.annotations)) { state.annotations = data.annotations; drawGhost(); }
     if (Array.isArray(data.questions) && data.questions.length) {
       state.questions = data.questions;
@@ -302,11 +312,25 @@ async function analyze(extra = {}) {
     state.lastAnchorAt = now();
     log('analyzed', { annotations: state.annotations, questions: state.questions, done: !!data.done });
   } catch (e) {
-    setAnalyze('error');
-    log('error', { message: String(e) });
+    const message = e.name === 'AbortError' ? 'The model took too long. Try again, or press Finish card.' : String(e);
+    showError(message);
+    log('error', { message });
   } finally {
+    clearTimeout(abortTimer);
     state.analyzing = false;
   }
+}
+
+function finishCard() { analyze({ forceCard: true }); }
+
+function showError(text) {
+  setAnalyze('error');
+  const box = $('questions');
+  box.replaceChildren();
+  const el = document.createElement('div');
+  el.className = 'question';
+  el.textContent = '⚠ ' + text;
+  box.appendChild(el);
 }
 
 let correctionTimer = null, pendingCorrection = null;
@@ -455,6 +479,7 @@ $('ghostToggle').onclick = () => {
 };
 $('mute').onclick = () => toggleMic();
 $('analyze').onclick = () => analyze();
+$('finish').onclick = () => finishCard();
 $('replay').onclick = () => replay();
 $('textForm').onsubmit = (e) => {
   e.preventDefault();

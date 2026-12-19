@@ -89,6 +89,8 @@ def build_text(payload):
         lines.append('Previous annotations: ' + json.dumps(payload['annotations'], ensure_ascii=False))
     if payload.get('card'):
         lines.append('Current card: ' + json.dumps(payload['card'], ensure_ascii=False))
+    if payload.get('forceCard'):
+        lines.append('The user says they are finished. Produce the card NOW from what you have; record any uncertainty as a constraint or acceptance check instead of asking another question.')
     if payload.get('correction'):
         tip = payload.get('arrowTip') or [0, 0]
         lines.append(f"The user pointed an arrow at normalized position [{tip[0]:.3f}, {tip[1]:.3f}] and is correcting you.")
@@ -131,7 +133,7 @@ def mock(payload):
             'questions': ['And these below are KPIs?'],
             'card': None, 'done': False, 'confidence': 0.65,
         }
-    if payload.get('card') or 'done' in transcript or 'looks good' in transcript:
+    if payload.get('card') or payload.get('forceCard') or 'done' in transcript or 'looks good' in transcript:
         return {
             'annotations': [],
             'questions': [],
@@ -227,7 +229,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except BrokenPipeError:
+            pass
 
     def _session_file(self, sid):
         if not sid or len(sid) > 64 or not all(c.isalnum() or c in '-_' for c in sid):
@@ -307,6 +312,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         self.send_json(call_model(payload, self.key, self.base_url, self.model))
                     except Exception as exc:  # provider errors are reported, never swallowed
+                        print(f'analyze failed: {type(exc).__name__}: {str(exc)[:300]}', flush=True)
                         self.send_json({'error': f'{type(exc).__name__}: {str(exc)[:200]}'}, 502)
             elif path == '/api/dispatch':
                 card = payload.get('card') or {}
