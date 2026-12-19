@@ -6,7 +6,7 @@ const sessionId = 's_' + Math.random().toString(36).slice(2, 10) + Date.now().to
 
 const state = {
   strokes: [], current: null, annotations: [], questions: [], card: null,
-  transcript: '', lastSpeech: 0, muted: false, analyzing: false,
+  transcript: '', interim: '', lastSpeech: 0, muted: false, analyzing: false,
   ghostVisible: true, arrowMode: false, speaking: false, replaying: false, events: [],
   strokeSeq: 0, utterances: [], speechStart: 0, lastAnchorAt: 0, micBlocked: false, micWanted: false,
   forceAfterAbort: false,
@@ -146,13 +146,13 @@ function drawGhost() {
 
 /* ---------- voice ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
-if (SR) {
-  rec = new SR();
-  rec.continuous = true;
-  rec.interimResults = true;
-  rec.lang = 'en-US';
-  rec.onresult = (e) => {
+function makeRecognition() {
+  if (!SR) return null;
+  const r = new SR();
+  r.continuous = true;
+  r.interimResults = true;
+  r.lang = 'en-US';
+  r.onresult = (e) => {
     const at = now();
     if (!state.speechStart) state.speechStart = at;
     let interim = '';
@@ -169,21 +169,35 @@ if (SR) {
         interim += t;
       }
     }
+    state.interim = interim;
     state.lastSpeech = at;
     renderTranscript(interim);
   };
-  rec.onend = () => {
+  r.onend = () => {
+    // A recognition session ends periodically (and on Android after a final result).
+    // Keep whatever was still interim, then start a fresh session so speech doesn't just stop.
+    if (state.interim.trim()) {
+      const pending = state.interim.trim();
+      state.transcript += (state.transcript ? ' ' : '') + pending;
+      state.utterances.push({ text: pending, start: state.lastSpeech || now(), end: now() });
+      state.interim = '';
+      renderTranscript();
+      log('transcript_flush', { text: state.transcript });
+    }
     log('mic_end', { wanted: state.micWanted, speaking: state.speaking, blocked: state.micBlocked });
     if (state.micWanted && !state.speaking && !state.micBlocked) {
       setTimeout(() => {
-        if (state.micWanted && !state.speaking && !state.micBlocked) { try { rec.start(); } catch (e) { /* already started */ } }
+        if (state.micWanted && !state.speaking && !state.micBlocked) {
+          rec = makeRecognition();
+          try { rec.start(); } catch (e) { /* already started */ }
+        }
       }, 300);
     } else if (!state.micWanted) {
       setMic(false);
     }
   };
-  rec.onstart = () => { state.micBlocked = false; if (state.micWanted) setMic(true); };
-  rec.onerror = (e) => {
+  r.onstart = () => { state.micBlocked = false; if (state.micWanted) setMic(true); };
+  r.onerror = (e) => {
     if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) {
       state.micBlocked = true;
       state.micWanted = false;
@@ -192,7 +206,9 @@ if (SR) {
       $('mute').textContent = 'Try mic';
     }
   };
+  return r;
 }
+let rec = makeRecognition();
 
 function maybeVoiceCommand(text) {
   const t = text.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
