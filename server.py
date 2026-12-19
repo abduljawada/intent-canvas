@@ -361,10 +361,14 @@ class Handler(BaseHTTPRequestHandler):
             if length > 25_000_000:
                 self.send_json({'error': 'payload too large'}, 413)
                 return
-            payload = json.loads(self.rfile.read(length) or b'{}')
+            try:
+                payload = json.loads(self.rfile.read(length) or b'{}')
+            except json.JSONDecodeError:
+                self.send_json({'error': 'invalid JSON body'}, 400)
+                return
             if path == '/api/analyze':
-                if not payload.get('image'):
-                    self.send_json({'error': 'missing image'}, 400)
+                if not str(payload.get('image') or '').startswith('data:image/'):
+                    self.send_json({'error': 'missing or invalid image'}, 400)
                     return
                 if self.mock_only or not self.key:
                     self.send_json(mock(payload))

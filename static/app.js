@@ -367,14 +367,19 @@ async function analyze(extra = {}) {
         ...extra,
       }),
     });
-    const data = await res.json();
+    let data;
+    try { data = await res.json(); } catch (e) { throw new Error('The server replied ' + res.status + ' ' + res.statusText); }
     if (seq !== requestSeq) return;  // a newer request replaced this one
-    if (data.error) { showError(data.error); log('error', { message: data.error }); return; }
-    if (Array.isArray(data.annotations)) { state.annotations = data.annotations; drawGhost(); }
-    if (Array.isArray(data.questions) && data.questions.length) {
-      state.questions = data.questions;
+    if (!res.ok || data.error) {
+      const message = data.error || ('HTTP ' + res.status);
+      showError(message); log('error', { message }); return;
+    }
+    if (Array.isArray(data.annotations)) { state.annotations = cleanAnnotations(data.annotations); drawGhost(); }
+    const questions = Array.isArray(data.questions) ? data.questions.filter((q) => typeof q === 'string').slice(0, 2) : [];
+    if (questions.length) {
+      state.questions = questions;
       renderQuestions();
-      speak(data.questions.slice(0, 2).join(' '));
+      speak(questions.join(' '));
     }
     if (data.card) showCard(data.card, data.confidence);
     setAnalyze(data.done ? 'card ready' : 'idle');
@@ -384,7 +389,8 @@ async function analyze(extra = {}) {
     if (seq !== requestSeq) return;
     wasAborted = e.name === 'AbortError';
     if (!state.forceAfterAbort) {
-      const message = wasAborted ? 'The model took too long. Try again, or press Finish card.' : String(e);
+      const message = wasAborted ? 'The model took too long. Try again, or press Finish card.'
+        : (e instanceof TypeError ? 'Could not reach the server. Is it still running?' : String(e));
       showError(message);
       log('error', { message });
     }
@@ -425,6 +431,24 @@ function showError(text) {
   el.className = 'question';
   el.textContent = '⚠ ' + text;
   box.appendChild(el);
+}
+
+function cleanAnnotations(list) {
+  return list
+    .filter((a) => a && typeof a === 'object' && Array.isArray(a.bbox) && a.bbox.length === 4
+      && a.bbox.every((v) => Number.isFinite(Number(v))))
+    .map((a) => {
+      const out = { ...a, bbox: a.bbox.map((v) => Math.max(0, Math.min(1, Number(v)))) };
+      if (Array.isArray(a.points_to) && a.points_to.length === 2
+          && a.points_to.every((v) => Number.isFinite(Number(v)))) {
+        out.points_to = a.points_to.map((v) => Math.max(0, Math.min(1, Number(v))));
+      } else {
+        delete out.points_to;
+      }
+      if (!['label', 'arrow', 'question'].includes(out.kind)) out.kind = 'label';
+      out.text = String(out.text || '').slice(0, 120);
+      return out;
+    });
 }
 
 let correctionTimer = null, pendingCorrection = null;
@@ -598,10 +622,13 @@ $('approve').onclick = async () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ card, image: ink.toDataURL('image/png'), transcript: state.transcript, session_id: sessionId, repo: $('target').value }),
     });
-    const data = await res.json();
-    $('approve').textContent = data.ok ? 'Dispatched ✓' : 'Dispatch failed';
-    $('approve').disabled = !!data.ok;
-    log('dispatch', { ok: !!data.ok, id: data.id, task_id: data.task_id || null });
+    const data = await res.json().catch(() => ({}));
+    const ok = res.ok && data.ok;
+    $('approve').textContent = ok ? 'Dispatched ✓' : 'Dispatch failed';
+    $('approve').disabled = ok;
+    if (!ok) $('taskState').textContent = data.error || ('The server replied ' + res.status);
+    log('dispatch', { ok, id: data.id || null, task_id: data.task_id || null });
+    if (!ok) return;
     if (data.task_id) {
       $('taskState').textContent = 'Task ' + data.task_id + ' · dispatched, waiting for the worker…';
       $('discard').textContent = 'Close';
@@ -610,6 +637,7 @@ $('approve').onclick = async () => {
   } catch (e) {
     $('approve').textContent = 'Dispatch failed';
     $('approve').disabled = false;
+    $('taskState').textContent = String(e);
     log('error', { message: String(e) });
   } finally {
     dispatching = false;
@@ -627,7 +655,10 @@ function pollTask(taskId) {
       if (data.error) { el.textContent = 'Task ' + taskId + ': ' + data.error; return; }
       el.textContent = 'Task ' + taskId + ' · ' + (data.status || '?') +
         (data.run_summary ? '\n' + data.run_summary : data.latest_summary ? '\n' + data.latest_summary : '');
-      if (!['done', 'blocked', 'archived'].includes(data.status) && tries < 60) setTimeout(tick, 5000);
+      if (!['done', 'blocked', 'archived'].includes(data.status)) {
+        if (tries < 60) setTimeout(tick, 5000);
+        else el.textContent += '\n(still running; check the task on the board)';
+      }
     } catch (e) {
       if (tries < 60) setTimeout(tick, 5000);
     }
