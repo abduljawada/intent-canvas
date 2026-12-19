@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Intent Canvas probe server: serves the UI and proxies sketch analysis to a model provider."""
 import argparse
+import hashlib
 import json
 import os
+import subprocess
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -151,12 +153,63 @@ def mock(payload):
     }
 
 
+def format_card(card):
+    lines = ['Purpose: ' + (card.get('purpose') or '')]
+    regions = card.get('regions') or []
+    if regions:
+        lines.append('Regions:')
+        lines.extend('- ' + r.get('name', '') + ': ' + r.get('role', '') for r in regions)
+    for field in ('constraints', 'acceptance'):
+        values = card.get(field) or []
+        if values:
+            lines.append(field.capitalize() + ':')
+            lines.extend('- ' + str(v) for v in values)
+    if card.get('deliverable'):
+        lines.append('Deliverable: ' + str(card['deliverable']))
+    return '\n'.join(lines)
+
+
+def dispatch_to_kanban(card, hermes_bin='hermes'):
+    title = 'Intent Canvas: ' + ((card.get('purpose') or 'sketch')[:90])
+    body = (format_card(card) + '\n\nDemo dispatch from the Intent Canvas probe. '
+            'Treat the card above as the task. Do not make external changes; briefly '
+            'confirm the plan you would follow and what you would build.')
+    digest = hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+    command = [hermes_bin, 'kanban', 'create', title,
+               '--body', body, '--assignee', 'default', '--workspace', 'scratch',
+               '--max-retries', '1', '--idempotency-key', 'intent-canvas-' + digest, '--json']
+    done = subprocess.run(command, capture_output=True, text=True, timeout=90)
+    if done.returncode:
+        raise RuntimeError((done.stderr or done.stdout)[-300:])
+    data = json.loads(done.stdout)
+    return {'task_id': data['id'], 'status': data['status']}
+
+
+def task_status(task_id, hermes_bin='hermes'):
+    if not task_id.startswith('t_') or not all(c.isalnum() or c in '-_' for c in task_id):
+        raise ValueError('bad task id')
+    done = subprocess.run([hermes_bin, 'kanban', 'show', task_id, '--json'],
+                          capture_output=True, text=True, timeout=60)
+    if done.returncode:
+        raise RuntimeError((done.stderr or done.stdout)[-300:])
+    data = json.loads(done.stdout)
+    task = data.get('task') or {}
+    runs = data.get('runs') or []
+    return {'task_id': task_id, 'status': task.get('status'),
+            'latest_summary': data.get('latest_summary'),
+            'run_status': runs[-1].get('status') if runs else None,
+            'run_outcome': runs[-1].get('outcome') if runs else None,
+            'run_summary': runs[-1].get('summary') if runs else None}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'IntentCanvas/0.1'
     mock_only = False
     key = ''
     base_url = ''
     model = ''
+    dispatch_mode = 'file'
+    hermes_bin = 'hermes'
 
     def log_message(self, fmt, *args):
         print('%s - %s' % (self.address_string(), fmt % args), flush=True)
@@ -200,6 +253,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?', 1)[0]
         if path.startswith('/api/session/'):
             self.get_session(path[len('/api/session/'):])
+            return
+        if path.startswith('/api/task/'):
+            try:
+                self.send_json(task_status(path[len('/api/task/'):], self.hermes_bin))
+            except Exception as exc:  # report the failure instead of a vague status
+                self.send_json({'error': f'{type(exc).__name__}: {str(exc)[:200]}'}, 502)
             return
         if path in ('/', '/index.html'):
             target = STATIC / 'index.html'
@@ -247,7 +306,13 @@ class Handler(BaseHTTPRequestHandler):
                 record = {'id': 'd_' + str(int(time.time() * 1000)), 'at': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'card': card}
                 with DISPATCHES.open('a', encoding='utf-8') as handle:
                     handle.write(json.dumps(record, ensure_ascii=False) + '\n')
-                self.send_json({'ok': True, 'id': record['id']})
+                result = {'ok': True, 'id': record['id']}
+                if self.dispatch_mode == 'kanban':
+                    try:
+                        result.update(dispatch_to_kanban(card, self.hermes_bin))
+                    except Exception as exc:  # the card is still saved locally
+                        result.update({'ok': False, 'error': f'{type(exc).__name__}: {str(exc)[:200]}'})
+                self.send_json(result)
             elif path == '/api/session':
                 self.save_session(payload)
             else:
@@ -266,6 +331,10 @@ def main():
     parser.add_argument('--model', default='', help='override the model name')
     parser.add_argument('--api-key-env', default='', help='extra environment variable to read the key from')
     parser.add_argument('--mock', action='store_true', help='never call the model')
+    parser.add_argument('--dispatch', choices=['file', 'kanban'], default='file',
+                        help='kanban creates a real Hermes task on approval')
+    parser.add_argument('--hermes-bin', default='hermes',
+                        help='the hermes executable used for kanban dispatch')
     args = parser.parse_args()
 
     provider = PROVIDERS.get(args.provider, {})
@@ -281,6 +350,8 @@ def main():
 
     Handler.key = key
     SESSIONS.mkdir(parents=True, exist_ok=True)
+    Handler.dispatch_mode = args.dispatch
+    Handler.hermes_bin = args.hermes_bin
     Handler.base_url = base_url
     Handler.model = model
     Handler.mock_only = args.mock

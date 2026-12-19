@@ -433,12 +433,32 @@ $('approve').onclick = async () => {
     const data = await res.json();
     $('approve').textContent = data.ok ? 'Dispatched ✓' : 'Dispatch failed';
     $('approve').disabled = true;
-    log('dispatch', { ok: !!data.ok, id: data.id });
+    log('dispatch', { ok: !!data.ok, id: data.id, task_id: data.task_id || null });
+    if (data.task_id) pollTask(data.task_id);
   } catch (e) {
     $('approve').textContent = 'Dispatch failed';
     log('error', { message: String(e) });
   }
 };
+
+function pollTask(taskId) {
+  const el = $('taskState');
+  let tries = 0;
+  const tick = async () => {
+    tries += 1;
+    try {
+      const res = await fetch('/api/task/' + encodeURIComponent(taskId));
+      const data = await res.json();
+      if (data.error) { el.textContent = 'Task ' + taskId + ': ' + data.error; return; }
+      el.textContent = 'Task ' + taskId + ' · ' + (data.status || '?') +
+        (data.run_summary ? '\n' + data.run_summary : data.latest_summary ? '\n' + data.latest_summary : '');
+      if (!['done', 'blocked', 'archived'].includes(data.status) && tries < 60) setTimeout(tick, 5000);
+    } catch (e) {
+      if (tries < 60) setTimeout(tick, 5000);
+    }
+  };
+  tick();
+}
 
 /* ---------- test hook ---------- */
 window.__test = {

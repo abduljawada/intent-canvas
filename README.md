@@ -10,10 +10,20 @@ python server.py --mock        # UI only, fake AI replies
 python server.py               # real model calls (SubQ by default)
 python server.py --provider openai --model <model>          # OpenAI
 python server.py --provider custom --base-url http://host:port/v1 --model <model> --api-key-env MY_KEY
-python server.py --host 0.0.0.0 --port 8770   # reachable from the Surface over the network
+python server.py --host 0.0.0.0 --port 8770   # reachable from another device on your network
+python server.py --dispatch kanban           # approval creates a real Hermes Kanban task
 ```
 
 No provider is hardcoded: SubQ and OpenAI are presets, and `custom` accepts any OpenAI-compatible endpoint. The API key is read from the environment or `~/.hermes/.env`, never from the browser or the command line. If your key is stored under another name, pass `--api-key-env NAME`, or set `INTENT_CANVAS_API_KEY`.
+
+## Dispatch
+
+- `--dispatch file` (default) saves approved cards to `dispatches.jsonl`.
+- `--dispatch kanban` also creates a Hermes Kanban task for the `default` profile and polls its status back into the card. Use `--hermes-bin` if `hermes` is not on PATH.
+
+## Tablet over LAN
+
+Pen input works over plain HTTP on your local network. **Speech does not**: Chrome and Edge only allow microphone access in a secure context, so use HTTPS for voice. Options are an Nginx Proxy Manager host with your existing certificate, or Tailscale Serve. Without HTTPS, use the typed fallback.
 
 Open http://127.0.0.1:8770 (or the Pi's address from another device).
 
@@ -38,7 +48,7 @@ Open http://127.0.0.1:8770 (or the Pi's address from another device).
 
 In a real browser against the mock model: sketch input, pause-triggered analysis, ghost annotations, questions, intent card, editing, dispatch, arrow correction, undo, clear and ghost toggle.
 
-Also verified: the voice-approval command handler, pen check-mark approval with synthetic pen events, and replay restoring the session from the server-side log.
+Also verified: the voice-approval command handler, pen check-mark approval with synthetic pen events, and replay restoring the session from the server-side log. A real Kanban dispatch created task `t_9641c5a0` and the gateway worker started it; the card overlay showed its live status.
 
 With the real model through the app: two calls on 19 December 2026 returned valid annotations with normalized boxes, sensible questions, and a complete editable intent card (about 25 seconds for the card).
 
