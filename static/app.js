@@ -501,19 +501,20 @@ $('ghostToggle').onclick = () => {
   drawGhost();
 };
 $('mute').onclick = () => toggleMic();
-$('analyze').onclick = () => analyze();
+$('analyze').onclick = () => submitText();
 $('finish').onclick = () => finishCard();
 $('replay').onclick = () => replay();
-$('textForm').onsubmit = (e) => {
-  e.preventDefault();
+function submitText() {
   const text = $('typed').value.trim();
-  if (!text) return;
-  state.transcript += (state.transcript ? ' ' : '') + text;
-  $('typed').value = '';
-  renderTranscript();
-  log('transcript', { text: state.transcript });
+  if (text) {
+    state.transcript += (state.transcript ? ' ' : '') + text;
+    $('typed').value = '';
+    renderTranscript();
+    log('transcript', { text: state.transcript });
+  }
   analyze();
-};
+}
+$('textForm').onsubmit = (e) => { e.preventDefault(); submitText(); };
 $('discard').onclick = () => { $('card').classList.add('hidden'); state.card = null; log('discard'); };
 $('approve').onclick = async () => {
   const card = currentCard();
