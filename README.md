@@ -51,6 +51,8 @@ In a real browser against the mock model: sketch input, pause-triggered analysis
 
 Also verified: the voice-approval command handler, pen check-mark approval with synthetic pen events, and replay restoring the session from the server-side log. A real Kanban dispatch created task `t_9641c5a0` and the gateway worker started it; the card overlay showed its live status. Stroke/speech anchoring was verified in the outgoing payload: an utterance spoken while a box was drawn was attached to that stroke with its normalized bbox.
 
+Race hardening, verified in the browser with a deliberately delayed model response: a double Analyze sends exactly one request; Finish during a request aborts it and sends exactly one forced request; a double Finish does not stack a second forced request. A request sequence guard also ignores any stale response.
+
 With the real model through the app: two calls on 19 December 2026 returned valid annotations with normalized boxes, sensible questions, and a complete editable intent card (about 25 seconds for the card).
 
 ## Not yet verified

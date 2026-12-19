@@ -338,14 +338,17 @@ function buildAnchors() {
 }
 
 let activeController = null;
+let requestSeq = 0;
 
 async function analyze(extra = {}) {
   if (state.analyzing) {
-    showError('Still waiting for the previous answer. Press Finish card to force the card, or wait.');
+    setAnalyze('busy');
     return;
   }
   if (!state.strokes.length && !state.transcript.trim() && !extra.correction) return;
+  const seq = ++requestSeq;
   state.analyzing = true;
+  $('analyze').disabled = true;
   setAnalyze('thinking');
   log('analyze', { correction: !!extra.correction, forceCard: !!extra.forceCard });
   const controller = new AbortController();
@@ -365,6 +368,7 @@ async function analyze(extra = {}) {
       }),
     });
     const data = await res.json();
+    if (seq !== requestSeq) return;  // a newer request replaced this one
     if (data.error) { showError(data.error); log('error', { message: data.error }); return; }
     if (Array.isArray(data.annotations)) { state.annotations = data.annotations; drawGhost(); }
     if (Array.isArray(data.questions) && data.questions.length) {
@@ -377,24 +381,31 @@ async function analyze(extra = {}) {
     state.lastAnchorAt = now();
     log('analyzed', { annotations: state.annotations, questions: state.questions, done: !!data.done });
   } catch (e) {
+    if (seq !== requestSeq) return;
     wasAborted = e.name === 'AbortError';
-    const message = wasAborted ? 'The model took too long. Try again, or press Finish card.' : String(e);
-    showError(message);
-    log('error', { message });
+    if (!state.forceAfterAbort) {
+      const message = wasAborted ? 'The model took too long. Try again, or press Finish card.' : String(e);
+      showError(message);
+      log('error', { message });
+    }
   } finally {
     clearTimeout(abortTimer);
-    state.analyzing = false;
-    if (activeController === controller) activeController = null;
-    if (state.forceAfterAbort && wasAborted) {
+    if (seq === requestSeq) {
+      state.analyzing = false;
+      activeController = null;
+      $('analyze').disabled = false;
+      const force = state.forceAfterAbort;
       state.forceAfterAbort = false;
-      finishCard();
+      if (force && wasAborted) finishCard();
     }
   }
 }
 
 function finishCard() {
+  if (state.forceAfterAbort) return;  // already queued
   if (state.analyzing) {
     state.forceAfterAbort = true;
+    setAnalyze('forcing');
     if (activeController) activeController.abort();
     return;
   }
