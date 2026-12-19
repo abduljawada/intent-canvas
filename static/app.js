@@ -8,7 +8,7 @@ const state = {
   strokes: [], current: null, annotations: [], questions: [], card: null,
   transcript: '', lastSpeech: 0, muted: false, analyzing: false,
   ghostVisible: true, arrowMode: false, speaking: false, replaying: false, events: [],
-  strokeSeq: 0, utterances: [], speechStart: 0, lastAnchorAt: 0,
+  strokeSeq: 0, utterances: [], speechStart: 0, lastAnchorAt: 0, micBlocked: false,
 };
 
 function log(type, data = {}) {
@@ -172,8 +172,15 @@ if (SR) {
     state.lastSpeech = at;
     renderTranscript(interim);
   };
-  rec.onend = () => { if (!state.muted && !state.speaking) { try { rec.start(); } catch (e) { /* already started */ } } };
-  rec.onerror = () => {};
+  rec.onend = () => { if (!state.muted && !state.speaking && !state.micBlocked) { try { rec.start(); } catch (e) { /* already started */ } } };
+  rec.onstart = () => { state.micBlocked = false; setMic(true); };
+  rec.onerror = (e) => {
+    if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) {
+      state.micBlocked = true;
+      setMic(false);
+      $('micState').textContent = 'mic blocked';
+    }
+  };
 }
 
 function maybeVoiceCommand(text) {
@@ -187,8 +194,7 @@ function maybeVoiceCommand(text) {
 }
 
 function startMic() {
-  if (!rec || state.muted) return;
-  setMic(true);
+  if (!rec || state.muted || state.micBlocked) return;
   try { rec.start(); } catch (e) { /* already started */ }
 }
 function setMic(on) {
@@ -196,14 +202,16 @@ function setMic(on) {
   $('micState').classList.toggle('on', on);
 }
 function toggleMic() {
+  state.micBlocked = false;
   if (state.muted) {
     state.muted = false;
+    $('micState').textContent = 'mic starting';
     try { rec && rec.start(); } catch (e) { /* already started */ }
   } else {
     state.muted = true;
     try { rec && rec.stop(); } catch (e) { /* already stopped */ }
+    setMic(false);
   }
-  setMic(!state.muted);
 }
 
 function renderTranscript(interim = '') {
