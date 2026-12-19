@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intent Canvas</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">Intent Canvas <span class="tag">probe</span></div>
+    <div id="status" class="status">ready</div>
+    <div class="actions">
+      <button id="undo" title="Undo the last stroke">Undo</button>
+      <button id="clear" title="Clear the canvas">Clear</button>
+      <button id="arrowMode" title="Point at a region and speak a correction">Arrow correction</button>
+      <button id="ghostToggle" title="Show or hide the AI layer">Hide AI layer</button>
+      <button id="mute" title="Mute the microphone">Mute mic</button>
+    </div>
+  </header>
+  <main>
+    <div id="canvasWrap">
+      <canvas id="ink" aria-label="Your sketch"></canvas>
+      <canvas id="ghost" aria-hidden="true"></canvas>
+      <div id="hint">Sketch a dashboard and explain it out loud.</div>
+      <div id="card" class="card hidden">
+        <div class="cardHead">
+          <strong>Intent card</strong>
+          <span id="confidence"></span>
+        </div>
+        <label>Purpose <input id="cardPurpose"></label>
+        <label>Region map <textarea id="cardRegions" rows="3"></textarea></label>
+        <label>Constraints <textarea id="cardConstraints" rows="2"></textarea></label>
+        <label>Deliverable <textarea id="cardDeliverable" rows="2"></textarea></label>
+        <label>Acceptance <textarea id="cardAcceptance" rows="2"></textarea></label>
+        <div class="cardActions">
+          <button id="approve">Approve &amp; dispatch</button>
+          <button id="discard">Discard</button>
+        </div>
+      </div>
+    </div>
+    <aside id="panel">
+      <div class="row"><span id="micState" class="pill">mic off</span><span id="analyzeState" class="pill">idle</span></div>
+      <div id="transcript" class="transcript" aria-live="polite"></div>
+      <form id="textForm">
+        <input id="typed" placeholder="Type instead of speaking…" autocomplete="off">
+        <button>Send</button>
+      </form>
+      <button id="analyze" class="wide">Analyze now</button>
+      <div id="questions" class="questions"></div>
+    </aside>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

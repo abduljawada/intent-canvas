@@ -1,0 +1,17 @@
+# runtime data and local state
+dispatches.jsonl
+
+# secrets
+.env
+.env.*
+*.key
+*.pem
+
+# python
+__pycache__/
+*.py[cod]
+
+# os / editor
+.DS_Store
+.vscode/
+.idea/

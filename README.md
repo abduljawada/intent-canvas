@@ -1,0 +1,43 @@
+# Intent Canvas - standalone probe
+
+A pen-first shared canvas: sketch a dashboard, explain it by voice, and the AI annotates the same canvas until it can turn the sketch into an approved intent card. Nothing is built after dispatch; the card is written to a queue.
+
+## Run
+
+```bash
+cd intent-canvas
+python server.py --mock        # UI only, fake AI replies
+python server.py               # real model calls (SubQ by default)
+python server.py --provider openai --model <model>          # OpenAI
+python server.py --provider custom --base-url http://host:port/v1 --model <model> --api-key-env MY_KEY
+python server.py --host 0.0.0.0 --port 8770   # reachable from the Surface over the network
+```
+
+No provider is hardcoded: SubQ and OpenAI are presets, and `custom` accepts any OpenAI-compatible endpoint. The API key is read from the environment or `~/.hermes/.env`, never from the browser or the command line. If your key is stored under another name, pass `--api-key-env NAME`, or set `INTENT_CANVAS_API_KEY`.
+
+Open http://127.0.0.1:8770 (or the Pi's address from another device).
+
+## How it works
+
+- Draw with a pen or mouse. The ink layer holds your strokes.
+- The transcript comes from the browser's speech recognition, or type into the box.
+- After a pen-lift pause (2 s) with no speech for 1.5 s, the sketch and transcript go to `/api/analyze`.
+- The model returns annotations (labels, arrows, questions) drawn on the ghost layer, plus optional questions spoken aloud.
+- **Arrow correction:** enable it, draw an arrow at a region, and speak. The client sends a crop around the arrow tip plus the correction.
+- When the model is confident, an intent card appears. Edit it by pen, voice or tap, then approve. Approval appends it to `dispatches.jsonl`.
+
+## Files
+
+- `server.py` - static server plus model proxy and dispatch endpoint (stdlib only).
+- `static/index.html`, `static/style.css`, `static/app.js` - the client.
+- `dispatches.jsonl` - approved cards.
+
+## Verified
+
+In a real browser against the mock model: sketch input, pause-triggered analysis, ghost annotations, questions, intent card, editing, dispatch, arrow correction, undo, clear and ghost toggle.
+
+## Not yet verified
+
+- Real model responses through this app (the API itself was tested separately).
+- Real speech input, which needs a microphone and the Surface's browser.
+- Palm rejection and pen pressure on the Surface hardware.

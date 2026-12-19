@@ -1,0 +1,369 @@
+const $ = (id) => document.getElementById(id);
+const ink = $('ink'), ghost = $('ghost');
+const ictx = ink.getContext('2d'), gctx = ghost.getContext('2d');
+const now = () => Date.now();
+
+const state = {
+  strokes: [], current: null, annotations: [], questions: [], card: null,
+  transcript: '', lastSpeech: 0, muted: false, analyzing: false,
+  ghostVisible: true, arrowMode: false, speaking: false, events: [],
+};
+
+function log(type, data = {}) {
+  state.events.push({ t: new Date().toISOString(), type, ...data });
+  try { localStorage.setItem('intentCanvasEvents', JSON.stringify(state.events)); } catch (e) { /* storage may be full */ }
+}
+
+/* ---------- canvas ---------- */
+function resize() {
+  const r = ink.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  for (const c of [ink, ghost]) {
+    c.width = Math.max(1, Math.round(r.width * dpr));
+    c.height = Math.max(1, Math.round(r.height * dpr));
+  }
+  ictx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  redrawInk(); drawGhost();
+}
+window.addEventListener('resize', resize);
+
+function pt(e) {
+  const r = ink.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+
+function strokePath(ctx, s) {
+  ctx.strokeStyle = s.color; ctx.lineWidth = s.width;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  s.points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.stroke();
+}
+
+function redrawInk() {
+  const r = ink.getBoundingClientRect();
+  ictx.clearRect(0, 0, r.width, r.height);
+  state.strokes.forEach((s) => strokePath(ictx, s));
+}
+
+let penActive = 0;
+ink.addEventListener('pointerdown', (e) => {
+  startMic();
+  clearTimeout(timer);
+  if (e.pointerType === 'touch' && now() - penActive < 700) return;
+  if (e.pointerType === 'pen') penActive = now();
+  try { ink.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+  state.current = {
+    points: [pt(e)],
+    color: state.arrowMode ? '#d0664f' : '#f4efe2',
+    width: state.arrowMode ? 2.5 : 3,
+  };
+  $('hint').style.display = 'none';
+});
+
+ink.addEventListener('pointermove', (e) => {
+  if (!state.current) return;
+  if (e.pointerType === 'touch' && now() - penActive < 700) return;
+  const p = pt(e);
+  const prev = state.current.points[state.current.points.length - 1];
+  if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < 1.2) return;
+  state.current.points.push(p);
+  ictx.strokeStyle = state.current.color;
+  ictx.lineWidth = state.current.width;
+  ictx.lineCap = 'round'; ictx.lineJoin = 'round';
+  ictx.beginPath(); ictx.moveTo(prev[0], prev[1]); ictx.lineTo(p[0], p[1]); ictx.stroke();
+});
+
+function endStroke() {
+  if (!state.current) return;
+  const s = state.current;
+  state.current = null;
+  if (s.points.length < 2) return;
+  state.strokes.push(s);
+  if (state.arrowMode) {
+    setArrowMode(false);
+    pendingCorrection = { tip: s.points[s.points.length - 1], snapshot: state.transcript.length };
+    scheduleCorrection();
+  } else {
+    scheduleAnalysis();
+  }
+}
+ink.addEventListener('pointerup', endStroke);
+ink.addEventListener('pointercancel', () => { state.current = null; });
+
+/* ---------- AI ghost layer ---------- */
+function arrow(ctx, x1, y1, x2, y2) {
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  const ang = Math.atan2(y2 - y1, x2 - x1), L = 10;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - L * Math.cos(ang - 0.4), y2 - L * Math.sin(ang - 0.4));
+  ctx.lineTo(x2 - L * Math.cos(ang + 0.4), y2 - L * Math.sin(ang + 0.4));
+  ctx.closePath(); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+}
+
+function drawGhost() {
+  const r = ghost.getBoundingClientRect();
+  gctx.clearRect(0, 0, r.width, r.height);
+  if (!state.ghostVisible) return;
+  gctx.font = '13px "Segoe UI", sans-serif';
+  state.annotations.forEach((a) => {
+    if (!Array.isArray(a.bbox) || a.bbox.length !== 4) return;
+    const [x, y, w, h] = a.bbox.map((v) => (v <= 1 ? v : v / 1000));
+    const bx = x * r.width, by = y * r.height, bw = w * r.width, bh = h * r.height;
+    gctx.save();
+    gctx.lineWidth = 1.5;
+    gctx.strokeStyle = a.kind === 'question' ? '#d8b665' : '#7fb28a';
+    gctx.setLineDash(a.kind === 'question' ? [5, 4] : []);
+    gctx.strokeRect(bx, by, bw, bh);
+    gctx.setLineDash([]);
+    if (a.kind === 'arrow' && Array.isArray(a.points_to)) {
+      arrow(gctx, a.points_to[0] * r.width, a.points_to[1] * r.height, bx + bw / 2, by + bh / 2);
+    }
+    const label = a.text || (a.kind === 'arrow' ? 'this' : '');
+    if (label) {
+      const tw = gctx.measureText(label).width;
+      gctx.fillStyle = 'rgba(22,27,18,.92)';
+      gctx.fillRect(bx, Math.max(0, by - 20), tw + 10, 18);
+      gctx.fillStyle = '#e9dfc7';
+      gctx.fillText(label, bx + 5, Math.max(12, by - 6));
+    }
+    gctx.restore();
+  });
+}
+
+/* ---------- voice ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+if (SR) {
+  rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = 'en-US';
+  rec.onresult = (e) => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) state.transcript += (state.transcript ? ' ' : '') + t.trim();
+      else interim += t;
+    }
+    state.lastSpeech = now();
+    renderTranscript(interim);
+  };
+  rec.onend = () => { if (!state.muted && !state.speaking) { try { rec.start(); } catch (e) { /* already started */ } } };
+  rec.onerror = () => {};
+}
+
+function startMic() {
+  if (!rec || state.muted) return;
+  setMic(true);
+  try { rec.start(); } catch (e) { /* already started */ }
+}
+function setMic(on) {
+  $('micState').textContent = on ? 'mic on' : 'mic off';
+  $('micState').classList.toggle('on', on);
+}
+function toggleMic() {
+  if (state.muted) {
+    state.muted = false;
+    try { rec && rec.start(); } catch (e) { /* already started */ }
+  } else {
+    state.muted = true;
+    try { rec && rec.stop(); } catch (e) { /* already stopped */ }
+  }
+  setMic(!state.muted);
+}
+
+function renderTranscript(interim = '') {
+  const el = $('transcript');
+  el.textContent = state.transcript + (interim ? ' ' + interim : '');
+  el.scrollTop = el.scrollHeight;
+}
+
+function speak(text) {
+  if (!text || !window.speechSynthesis) return;
+  state.speaking = true;
+  try { rec && rec.stop(); } catch (e) { /* ignore */ }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-US'; u.rate = 1;
+  u.onend = () => {
+    state.speaking = false;
+    if (!state.muted && rec) { try { rec.start(); } catch (e) { /* ignore */ } }
+  };
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(u);
+}
+
+/* ---------- analysis ---------- */
+let timer = null;
+function scheduleAnalysis() {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    if (now() - state.lastSpeech < 1500) { scheduleAnalysis(); return; }
+    if (state.strokes.length || state.transcript.trim()) analyze();
+  }, 2000);
+}
+
+function setAnalyze(label) { $('analyzeState').textContent = label; }
+
+async function analyze(extra = {}) {
+  if (state.analyzing) return;
+  if (!state.strokes.length && !state.transcript.trim() && !extra.correction) return;
+  state.analyzing = true;
+  setAnalyze('thinking');
+  log('analyze', { correction: !!extra.correction });
+  try {
+    const res = await fetch('/api/analyze', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image: ink.toDataURL('image/png'),
+        transcript: state.transcript,
+        annotations: state.annotations,
+        card: state.card,
+        ...extra,
+      }),
+    });
+    const data = await res.json();
+    if (data.error) { setAnalyze('error'); log('error', { message: data.error }); return; }
+    if (Array.isArray(data.annotations)) { state.annotations = data.annotations; drawGhost(); }
+    if (Array.isArray(data.questions) && data.questions.length) {
+      state.questions = data.questions;
+      renderQuestions();
+      speak(data.questions.slice(0, 2).join(' '));
+    }
+    if (data.card) showCard(data.card, data.confidence);
+    setAnalyze(data.done ? 'card ready' : 'idle');
+    log('analyzed', { annotations: state.annotations.length, questions: state.questions.length, done: !!data.done });
+  } catch (e) {
+    setAnalyze('error');
+    log('error', { message: String(e) });
+  } finally {
+    state.analyzing = false;
+  }
+}
+
+let correctionTimer = null, pendingCorrection = null;
+function scheduleCorrection() {
+  clearTimeout(correctionTimer);
+  correctionTimer = setTimeout(() => {
+    if (now() - state.lastSpeech < 1200) { scheduleCorrection(); return; }
+    if (!pendingCorrection) return;
+    const { tip, snapshot } = pendingCorrection;
+    pendingCorrection = null;
+    correctAt(tip, state.transcript.slice(snapshot).trim());
+  }, 1500);
+}
+
+function correctAt([x, y], correctionText) {
+  const r = ink.getBoundingClientRect();
+  const size = Math.max(1, Math.min(220, Math.floor(r.width), Math.floor(r.height)));
+  const cx = Math.max(0, Math.min(r.width - size, x - size / 2));
+  const cy = Math.max(0, Math.min(r.height - size, y - size / 2));
+  const dpr = window.devicePixelRatio || 1;
+  const crop = document.createElement('canvas');
+  crop.width = size; crop.height = size;
+  crop.getContext('2d').drawImage(ink, cx * dpr, cy * dpr, size * dpr, size * dpr, 0, 0, size, size);
+  analyze({
+    image: crop.toDataURL('image/png'),
+    correction: true,
+    correctionText,
+    arrowTip: [x / r.width, y / r.height],
+  });
+}
+
+function renderQuestions() {
+  const box = $('questions');
+  box.replaceChildren();
+  state.questions.forEach((q) => {
+    const el = document.createElement('div');
+    el.className = 'question'; el.textContent = q; box.appendChild(el);
+  });
+}
+
+/* ---------- intent card ---------- */
+function showCard(card, confidence) {
+  state.card = card;
+  $('card').classList.remove('hidden');
+  $('confidence').textContent = confidence != null ? Math.round(confidence * 100) + '%' : '';
+  $('cardPurpose').value = card.purpose || '';
+  $('cardRegions').value = (card.regions || []).map((r) => r.name + ': ' + r.role).join('\n');
+  $('cardConstraints').value = (card.constraints || []).join('\n');
+  $('cardDeliverable').value = card.deliverable || '';
+  $('cardAcceptance').value = (card.acceptance || []).join('\n');
+  $('approve').disabled = false;
+  $('approve').textContent = 'Approve & dispatch';
+}
+
+function currentCard() {
+  return {
+    purpose: $('cardPurpose').value,
+    regions: $('cardRegions').value.split('\n').filter(Boolean).map((l) => {
+      const [name, ...rest] = l.split(':');
+      return { name: name.trim(), role: rest.join(':').trim() };
+    }),
+    constraints: $('cardConstraints').value.split('\n').filter(Boolean),
+    deliverable: $('cardDeliverable').value,
+    acceptance: $('cardAcceptance').value.split('\n').filter(Boolean),
+  };
+}
+
+/* ---------- controls ---------- */
+function setArrowMode(on) {
+  state.arrowMode = on;
+  $('arrowMode').classList.toggle('active', on);
+  $('arrowMode').textContent = on ? 'Arrow correction: on' : 'Arrow correction';
+}
+
+$('undo').onclick = () => { state.strokes.pop(); redrawInk(); };
+$('clear').onclick = () => {
+  state.strokes = []; state.annotations = []; state.questions = []; state.card = null;
+  state.transcript = ''; renderTranscript(); renderQuestions();
+  $('card').classList.add('hidden'); redrawInk(); drawGhost();
+};
+$('arrowMode').onclick = () => setArrowMode(!state.arrowMode);
+$('ghostToggle').onclick = () => {
+  state.ghostVisible = !state.ghostVisible;
+  $('ghostToggle').textContent = state.ghostVisible ? 'Hide AI layer' : 'Show AI layer';
+  drawGhost();
+};
+$('mute').onclick = () => { toggleMic(); $('mute').textContent = state.muted ? 'Unmute mic' : 'Mute mic'; };
+$('analyze').onclick = () => analyze();
+$('textForm').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('typed').value.trim();
+  if (!text) return;
+  state.transcript += (state.transcript ? ' ' : '') + text;
+  $('typed').value = '';
+  renderTranscript();
+  analyze();
+};
+$('discard').onclick = () => { $('card').classList.add('hidden'); state.card = null; };
+$('approve').onclick = async () => {
+  const card = currentCard();
+  try {
+    const res = await fetch('/api/dispatch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ card }),
+    });
+    const data = await res.json();
+    $('approve').textContent = data.ok ? 'Dispatched ✓' : 'Dispatch failed';
+    $('approve').disabled = true;
+    log('dispatch', { ok: !!data.ok, id: data.id });
+  } catch (e) {
+    $('approve').textContent = 'Dispatch failed';
+    log('error', { message: String(e) });
+  }
+};
+
+/* ---------- test hook ---------- */
+window.__test = {
+  addStroke(points) { state.strokes.push({ points, color: '#f4efe2', width: 3 }); redrawInk(); },
+  setTranscript(t) { state.transcript = t; renderTranscript(); },
+  analyze,
+  state: () => ({ annotations: state.annotations, questions: state.questions, card: state.card, transcript: state.transcript }),
+  clear() { $('clear').click(); },
+};
+
+resize();
+drawGhost();
+setMic(false);
