@@ -502,7 +502,11 @@ $('approve').onclick = async () => {
     $('approve').textContent = data.ok ? 'Dispatched ✓' : 'Dispatch failed';
     $('approve').disabled = true;
     log('dispatch', { ok: !!data.ok, id: data.id, task_id: data.task_id || null });
-    if (data.task_id) pollTask(data.task_id);
+    if (data.task_id) {
+      $('taskState').textContent = 'Task ' + data.task_id + ' · dispatched, waiting for the worker…';
+      $('discard').textContent = 'Close';
+      pollTask(data.task_id);
+    }
   } catch (e) {
     $('approve').textContent = 'Dispatch failed';
     log('error', { message: String(e) });
