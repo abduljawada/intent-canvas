@@ -51,16 +51,20 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 }
 
 /* ---------- assistant panel (floating card) ---------- */
+#sidebar {
+  position: absolute; top: 66px; right: 16px; bottom: 20px;
+  width: min(330px, calc(100vw - 32px)); z-index: 6;
+  display: flex; flex-direction: column; gap: 10px;
+  pointer-events: none;
+}
 #panel {
-  position: absolute; top: 66px; right: 16px;
-  width: min(330px, calc(100vw - 32px)); max-height: calc(100% - 190px); z-index: 6;
+  flex: 0 1 auto; min-height: 0; max-height: 62%;
   display: flex; flex-direction: column; gap: 8px;
-  padding: 12px; overflow-y: auto;
+  padding: 12px; overflow-y: auto; pointer-events: auto;
   background: rgba(255, 255, 255, .96); backdrop-filter: blur(14px);
   border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
-  transition: transform .22s ease, opacity .22s ease;
 }
-#panel.collapsed { opacity: 0; transform: translateX(16px); pointer-events: none; }
+#panel.collapsed { display: none; }
 .panelHead { display: flex; align-items: center; justify-content: space-between; }
 .headLeft { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .panelTitle { font-weight: 600; letter-spacing: .3px; color: #333; }
@@ -119,9 +123,9 @@ button.wide { width: 100%; margin: 4px 0; }
 
 /* ---------- intent card ---------- */
 .card {
-  flex: none; width: 100%; margin-top: 4px;
+  flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; pointer-events: auto;
   background: #ffffff; color: #232323; border: 1px solid var(--line);
-  border-radius: 12px; padding: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .06);
+  border-radius: 16px; padding: 12px; box-shadow: var(--shadow);
 }
 .card.hidden { display: none; }
 .cardHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
@@ -142,5 +146,5 @@ button.wide { width: 100%; margin: 4px 0; }
   #hint { left: 50%; width: 80%; font-size: 16px; }
   .toolbar { bottom: 10px; padding: 6px 8px; gap: 2px; }
   .tool { min-width: 48px; padding: 6px 6px 5px; }
-  #panel { top: 64px; left: 12px; right: 12px; width: auto; bottom: 104px; }
+  #sidebar { top: 64px; left: 12px; right: 12px; bottom: 104px; width: auto; }
 }

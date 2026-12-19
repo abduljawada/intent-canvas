@@ -20,24 +20,27 @@
 
       <button id="panelToggle" class="fab" title="Show or hide the assistant panel" aria-expanded="true">☰</button>
 
-      <aside id="panel">
-        <div class="panelHead">
-          <div class="headLeft">
-            <span class="panelTitle">Assistant</span>
-            <span id="analyzeState" class="pill">idle</span>
+      <div id="sidebar">
+        <aside id="panel">
+          <div class="panelHead">
+            <div class="headLeft">
+              <span class="panelTitle">Assistant</span>
+              <span id="analyzeState" class="pill">idle</span>
+            </div>
+            <button id="panelClose" class="iconBtn" title="Hide panel">✕</button>
           </div>
-          <button id="panelClose" class="iconBtn" title="Hide panel">✕</button>
-        </div>
-        <div class="panelControls">
-          <select id="target" title="Where approved cards are dispatched"></select>
-        </div>
-        <textarea id="transcript" class="transcript" aria-label="Transcript and typing field"
-                  placeholder="Speak or type here. You can also fix the transcript."></textarea>
-        <div class="buttonRow">
-          <button id="analyze">Analyze now</button>
-          <button id="finish">Finish card</button>
-        </div>
-        <div id="questions" class="questions"></div>
+          <div class="panelControls">
+            <select id="target" title="Where approved cards are dispatched"></select>
+          </div>
+          <textarea id="transcript" class="transcript" aria-label="Transcript and typing field"
+                    placeholder="Speak or type here. You can also fix the transcript."></textarea>
+          <div class="buttonRow">
+            <button id="analyze">Analyze now</button>
+            <button id="finish">Finish card</button>
+          </div>
+          <div id="questions" class="questions"></div>
+        </aside>
+
         <div id="card" class="card hidden">
           <div class="cardHead">
             <strong>Intent card</strong>
@@ -54,7 +57,7 @@
           </div>
           <div id="taskState" class="taskState"></div>
         </div>
-      </aside>
+      </div>
 
       <div id="toolbar" class="toolbar" role="toolbar" aria-label="Whiteboard tools">
         <button id="penTool" class="tool active" title="Pen: one size, one color">
