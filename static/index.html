@@ -22,17 +22,21 @@
 
       <aside id="panel">
         <div class="panelHead">
-          <span class="panelTitle">Assistant</span>
+          <div class="headLeft">
+            <span class="panelTitle">Assistant</span>
+            <span id="analyzeState" class="pill">idle</span>
+          </div>
           <button id="panelClose" class="iconBtn" title="Hide panel">✕</button>
         </div>
         <div class="panelControls">
           <select id="target" title="Where approved cards are dispatched"></select>
         </div>
-        <div class="row"><span id="analyzeState" class="pill">idle</span></div>
         <textarea id="transcript" class="transcript" aria-label="Transcript and typing field"
                   placeholder="Speak or type here. You can also fix the transcript."></textarea>
-        <button id="analyze" class="wide">Analyze now</button>
-        <button id="finish" class="wide">Finish card</button>
+        <div class="buttonRow">
+          <button id="analyze">Analyze now</button>
+          <button id="finish">Finish card</button>
+        </div>
         <div id="questions" class="questions"></div>
       </aside>
 
