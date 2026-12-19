@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / 'static'
 DISPATCHES = ROOT / 'dispatches.jsonl'
+SESSIONS = ROOT / 'sessions'
 
 # Any OpenAI-compatible provider works. A key is read from the environment or from
 # ~/.hermes/.env, never from the command line or the browser.
@@ -168,8 +169,38 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _session_file(self, sid):
+        if not sid or len(sid) > 64 or not all(c.isalnum() or c in '-_' for c in sid):
+            return None
+        return SESSIONS / (sid + '.jsonl')
+
+    def get_session(self, sid):
+        target = self._session_file(sid)
+        if not target or not target.is_file():
+            self.send_json({'error': 'not found'}, 404)
+            return
+        events = [json.loads(line) for line in target.read_text(encoding='utf-8').splitlines() if line.strip()]
+        self.send_json({'id': sid, 'events': events})
+
+    def save_session(self, payload):
+        target = self._session_file(str(payload.get('id') or ''))
+        if not target:
+            self.send_json({'error': 'bad session id'}, 400)
+            return
+        event = payload.get('event')
+        if not isinstance(event, dict):
+            self.send_json({'error': 'bad event'}, 400)
+            return
+        SESSIONS.mkdir(parents=True, exist_ok=True)
+        with target.open('a', encoding='utf-8') as handle:
+            handle.write(json.dumps(event, ensure_ascii=False) + '\n')
+        self.send_json({'ok': True})
+
     def do_GET(self):
         path = self.path.split('?', 1)[0]
+        if path.startswith('/api/session/'):
+            self.get_session(path[len('/api/session/'):])
+            return
         if path in ('/', '/index.html'):
             target = STATIC / 'index.html'
         elif path.startswith('/static/'):
@@ -217,6 +248,8 @@ class Handler(BaseHTTPRequestHandler):
                 with DISPATCHES.open('a', encoding='utf-8') as handle:
                     handle.write(json.dumps(record, ensure_ascii=False) + '\n')
                 self.send_json({'ok': True, 'id': record['id']})
+            elif path == '/api/session':
+                self.save_session(payload)
             else:
                 self.send_json({'error': 'not found'}, 404)
         except Exception as exc:
@@ -247,6 +280,7 @@ def main():
     key = load_key(list(dict.fromkeys(key_names)))
 
     Handler.key = key
+    SESSIONS.mkdir(parents=True, exist_ok=True)
     Handler.base_url = base_url
     Handler.model = model
     Handler.mock_only = args.mock

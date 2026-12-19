@@ -1,5 +1,6 @@
 # runtime data and local state
 dispatches.jsonl
+sessions/
 
 # secrets
 .env

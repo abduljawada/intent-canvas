@@ -25,6 +25,8 @@ Open http://127.0.0.1:8770 (or the Pi's address from another device).
 - The model returns annotations (labels, arrows, questions) drawn on the ghost layer, plus optional questions spoken aloud.
 - **Arrow correction:** enable it, draw an arrow at a region, and speak. The client sends a crop around the arrow tip plus the correction.
 - When the model is confident, an intent card appears. Edit it by pen, voice or tap, then approve. Approval appends it to `dispatches.jsonl`.
+- With the card open, say "approved" or "discard", or draw a check mark with the pen, to approve.
+- Every event is also logged server-side to `sessions/<session id>.jsonl`. **Replay** redraws the session from that log.
 
 ## Files
 
@@ -35,6 +37,8 @@ Open http://127.0.0.1:8770 (or the Pi's address from another device).
 ## Verified
 
 In a real browser against the mock model: sketch input, pause-triggered analysis, ghost annotations, questions, intent card, editing, dispatch, arrow correction, undo, clear and ghost toggle.
+
+Also verified: the voice-approval command handler, pen check-mark approval with synthetic pen events, and replay restoring the session from the server-side log.
 
 With the real model through the app: two calls on 19 December 2026 returned valid annotations with normalized boxes, sensible questions, and a complete editable intent card (about 25 seconds for the card).
 

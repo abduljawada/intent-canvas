@@ -2,16 +2,22 @@ const $ = (id) => document.getElementById(id);
 const ink = $('ink'), ghost = $('ghost');
 const ictx = ink.getContext('2d'), gctx = ghost.getContext('2d');
 const now = () => Date.now();
+const sessionId = 's_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 const state = {
   strokes: [], current: null, annotations: [], questions: [], card: null,
   transcript: '', lastSpeech: 0, muted: false, analyzing: false,
-  ghostVisible: true, arrowMode: false, speaking: false, events: [],
+  ghostVisible: true, arrowMode: false, speaking: false, replaying: false, events: [],
 };
 
 function log(type, data = {}) {
-  state.events.push({ t: new Date().toISOString(), type, ...data });
+  const event = { t: new Date().toISOString(), type, ...data };
+  state.events.push(event);
   try { localStorage.setItem('intentCanvasEvents', JSON.stringify(state.events)); } catch (e) { /* storage may be full */ }
+  fetch('/api/session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: sessionId, event }),
+  }).catch(() => {});
 }
 
 /* ---------- canvas ---------- */
@@ -81,6 +87,7 @@ function endStroke() {
   state.current = null;
   if (s.points.length < 2) return;
   state.strokes.push(s);
+  log('stroke', { points: s.points, color: s.color, width: s.width });
   if (state.arrowMode) {
     setArrowMode(false);
     pendingCorrection = { tip: s.points[s.points.length - 1], snapshot: state.transcript.length };
@@ -145,14 +152,30 @@ if (SR) {
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) state.transcript += (state.transcript ? ' ' : '') + t.trim();
-      else interim += t;
+      if (e.results[i].isFinal) {
+        const finalText = t.trim();
+        state.transcript += (state.transcript ? ' ' : '') + finalText;
+        log('transcript', { text: state.transcript });
+        maybeVoiceCommand(finalText);
+      } else {
+        interim += t;
+      }
     }
     state.lastSpeech = now();
     renderTranscript(interim);
   };
   rec.onend = () => { if (!state.muted && !state.speaking) { try { rec.start(); } catch (e) { /* already started */ } } };
   rec.onerror = () => {};
+}
+
+function maybeVoiceCommand(text) {
+  if ($('card').classList.contains('hidden')) return;
+  const t = text.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(approve|approved|dispatch|send it|go ahead|looks good)$/.test(t)) {
+    log('voice_command', { command: 'approve' }); $('approve').click();
+  } else if (/^(discard|cancel|reject)$/.test(t)) {
+    log('voice_command', { command: 'discard' }); $('discard').click();
+  }
 }
 
 function startMic() {
@@ -234,7 +257,7 @@ async function analyze(extra = {}) {
     }
     if (data.card) showCard(data.card, data.confidence);
     setAnalyze(data.done ? 'card ready' : 'idle');
-    log('analyzed', { annotations: state.annotations.length, questions: state.questions.length, done: !!data.done });
+    log('analyzed', { annotations: state.annotations, questions: state.questions, done: !!data.done });
   } catch (e) {
     setAnalyze('error');
     log('error', { message: String(e) });
@@ -293,6 +316,7 @@ function showCard(card, confidence) {
   $('cardAcceptance').value = (card.acceptance || []).join('\n');
   $('approve').disabled = false;
   $('approve').textContent = 'Approve & dispatch';
+  if (!state.replaying) log('card', { card, confidence });
 }
 
 function currentCard() {
@@ -308,6 +332,65 @@ function currentCard() {
   };
 }
 
+/* ---------- pen signature on the card ---------- */
+function ptCard(e) {
+  const r = $('card').getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+let sign = null;
+$('card').addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'pen' || e.target.closest('input,textarea,button')) return;
+  sign = [ptCard(e)];
+});
+$('card').addEventListener('pointermove', (e) => {
+  if (!sign || e.pointerType !== 'pen') return;
+  sign.push(ptCard(e));
+});
+$('card').addEventListener('pointerup', (e) => {
+  if (!sign) return;
+  if (e.pointerType === 'pen') sign.push(ptCard(e));
+  const points = sign;
+  sign = null;
+  if (looksLikeCheck(points)) { log('pen_sign', { points: points.length }); $('approve').click(); }
+});
+function looksLikeCheck(pts) {
+  if (pts.length < 5) return false;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  if (w < 40 || h < 15) return false;
+  const lowIndex = ys.indexOf(Math.max(...ys));
+  if (lowIndex < pts.length * 0.15 || lowIndex > pts.length * 0.75) return false;
+  const first = pts[0], low = pts[lowIndex], last = pts[pts.length - 1];
+  return low[0] > first[0] && last[0] > low[0] && last[1] < low[1];
+}
+
+/* ---------- replay ---------- */
+async function replay() {
+  const res = await fetch('/api/session/' + sessionId);
+  if (!res.ok) { setAnalyze('no session'); return; }
+  const { events = [] } = await res.json();
+  state.replaying = true;
+  state.strokes = []; state.annotations = []; state.questions = []; state.card = null;
+  $('card').classList.add('hidden');
+  redrawInk(); drawGhost(); renderQuestions(); renderTranscript();
+  for (const ev of events) {
+    if (ev.type === 'stroke' && Array.isArray(ev.points)) {
+      state.strokes.push({ points: ev.points, color: ev.color || '#f4efe2', width: ev.width || 3 });
+      redrawInk();
+      await new Promise((resolve) => setTimeout(resolve, 45));
+    } else if (ev.type === 'transcript') {
+      state.transcript = ev.text || ''; renderTranscript();
+    } else if (ev.type === 'analyzed') {
+      state.annotations = ev.annotations || []; state.questions = ev.questions || [];
+      drawGhost(); renderQuestions();
+    } else if (ev.type === 'card') {
+      showCard(ev.card, ev.confidence);
+    }
+  }
+  state.replaying = false;
+  setAnalyze('replayed');
+}
+
 /* ---------- controls ---------- */
 function setArrowMode(on) {
   state.arrowMode = on;
@@ -315,11 +398,11 @@ function setArrowMode(on) {
   $('arrowMode').textContent = on ? 'Arrow correction: on' : 'Arrow correction';
 }
 
-$('undo').onclick = () => { state.strokes.pop(); redrawInk(); };
+$('undo').onclick = () => { state.strokes.pop(); log('undo'); redrawInk(); };
 $('clear').onclick = () => {
   state.strokes = []; state.annotations = []; state.questions = []; state.card = null;
   state.transcript = ''; renderTranscript(); renderQuestions();
-  $('card').classList.add('hidden'); redrawInk(); drawGhost();
+  $('card').classList.add('hidden'); redrawInk(); drawGhost(); log('clear');
 };
 $('arrowMode').onclick = () => setArrowMode(!state.arrowMode);
 $('ghostToggle').onclick = () => {
@@ -329,6 +412,7 @@ $('ghostToggle').onclick = () => {
 };
 $('mute').onclick = () => { toggleMic(); $('mute').textContent = state.muted ? 'Unmute mic' : 'Mute mic'; };
 $('analyze').onclick = () => analyze();
+$('replay').onclick = () => replay();
 $('textForm').onsubmit = (e) => {
   e.preventDefault();
   const text = $('typed').value.trim();
@@ -336,9 +420,10 @@ $('textForm').onsubmit = (e) => {
   state.transcript += (state.transcript ? ' ' : '') + text;
   $('typed').value = '';
   renderTranscript();
+  log('transcript', { text: state.transcript });
   analyze();
 };
-$('discard').onclick = () => { $('card').classList.add('hidden'); state.card = null; };
+$('discard').onclick = () => { $('card').classList.add('hidden'); state.card = null; log('discard'); };
 $('approve').onclick = async () => {
   const card = currentCard();
   try {
@@ -360,7 +445,13 @@ window.__test = {
   addStroke(points) { state.strokes.push({ points, color: '#f4efe2', width: 3 }); redrawInk(); },
   setTranscript(t) { state.transcript = t; renderTranscript(); },
   analyze,
-  state: () => ({ annotations: state.annotations, questions: state.questions, card: state.card, transcript: state.transcript }),
+  voiceCommand: (text) => maybeVoiceCommand(text),
+  replay,
+  strokeCount: () => state.strokes.length,
+  state: () => ({
+    sessionId, strokes: state.strokes.length, annotations: state.annotations,
+    questions: state.questions, card: state.card, transcript: state.transcript,
+  }),
   clear() { $('clear').click(); },
 };
 
