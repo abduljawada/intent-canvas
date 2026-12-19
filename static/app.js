@@ -94,7 +94,7 @@ ink.addEventListener('pointerdown', (e) => {
   try { ink.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
   state.current = {
     points: [pt(e)],
-    color: state.arrowMode ? '#d0664f' : '#f4efe2',
+    color: state.arrowMode ? '#d0664f' : '#1f1f1f',
     width: state.arrowMode ? 2.5 : 3,
     startedAt: now(),
   };
@@ -129,13 +129,7 @@ function endStroke() {
   s.id = ++state.strokeSeq;
   s.endedAt = now();
   log('stroke', { id: s.id, points: s.points, color: s.color, width: s.width, startedAt: s.startedAt, endedAt: s.endedAt });
-  if (state.arrowMode) {
-    setArrowMode(false);
-    pendingCorrection = { tip: s.points[s.points.length - 1], snapshot: state.transcript.length };
-    scheduleCorrection();
-  } else {
-    scheduleAnalysis();
-  }
+  scheduleAnalysis();
 }
 ink.addEventListener('pointerup', endStroke);
 ink.addEventListener('pointercancel', () => { state.current = null; erasing = false; });
@@ -162,7 +156,7 @@ function drawGhost() {
     const bx = x * r.width, by = y * r.height, bw = w * r.width, bh = h * r.height;
     gctx.save();
     gctx.lineWidth = 1.5;
-    gctx.strokeStyle = a.kind === 'question' ? '#d8b665' : '#7fb28a';
+    gctx.strokeStyle = a.kind === 'question' ? '#c27c00' : '#2f7d5a';
     gctx.setLineDash(a.kind === 'question' ? [5, 4] : []);
     gctx.strokeRect(bx, by, bw, bh);
     gctx.setLineDash([]);
@@ -172,9 +166,9 @@ function drawGhost() {
     const label = a.text || (a.kind === 'arrow' ? 'this' : '');
     if (label) {
       const tw = gctx.measureText(label).width;
-      gctx.fillStyle = 'rgba(22,27,18,.92)';
+      gctx.fillStyle = 'rgba(255,255,255,.94)';
       gctx.fillRect(bx, Math.max(0, by - 20), tw + 10, 18);
-      gctx.fillStyle = '#e9dfc7';
+      gctx.fillStyle = '#1f1f1f';
       gctx.fillText(label, bx + 5, Math.max(12, by - 6));
     }
     gctx.restore();
@@ -239,8 +233,7 @@ function makeRecognition() {
       state.micBlocked = true;
       state.micWanted = false;
       setMic(false);
-      $('micState').textContent = 'mic blocked';
-      $('muteLabel').textContent = 'Try mic';
+      $('micState').textContent = 'Mic blocked';
     }
   };
   return r;
@@ -266,26 +259,24 @@ function startMic() {
   if (!rec || state.micWanted) return;
   state.micWanted = true;
   state.micBlocked = false;
-  $('muteLabel').textContent = 'Mute mic';
-  $('micState').textContent = 'mic starting';
+  $('micState').textContent = 'Mic starting';
   try { rec.start(); } catch (e) { /* already started */ }
 }
 function stopMic() {
   state.micWanted = false;
   try { rec && rec.stop(); } catch (e) { /* already stopped */ }
-  $('muteLabel').textContent = 'Unmute mic';
   setMic(false);
 }
 function setMic(on) {
-  $('micState').textContent = on ? 'mic on' : 'mic off';
-  $('micState').classList.toggle('on', on);
-  $('mute').classList.toggle('active', on);
+  $('micState').textContent = on ? 'Mic on' : 'Mic off';
+  $('mute').classList.toggle('on', on);
 }
 function toggleMic() { state.micWanted ? stopMic() : startMic(); }
 
 function renderTranscript(interim = '') {
   const el = $('transcript');
-  el.textContent = state.transcript + (interim ? ' ' + interim : '');
+  if (document.activeElement === el) return;  // don't overwrite while the user edits
+  el.value = state.transcript + (interim ? ' ' + interim : '');
   el.scrollTop = el.scrollHeight;
 }
 
@@ -534,7 +525,7 @@ async function replay() {
   redrawInk(); drawGhost(); renderQuestions(); renderTranscript();
   for (const ev of events) {
     if (ev.type === 'stroke' && Array.isArray(ev.points)) {
-      state.strokes.push({ points: ev.points, color: ev.color || '#f4efe2', width: ev.width || 3 });
+      state.strokes.push({ points: ev.points, color: ev.color || '#1f1f1f', width: ev.width || 3 });
       redrawInk();
       await new Promise((resolve) => setTimeout(resolve, 45));
     } else if (ev.type === 'transcript') {
@@ -569,8 +560,6 @@ $('panelClose').onclick = () => setPanel(false);
 
 function setArrowMode(on) {
   state.arrowMode = on;
-  $('arrowMode').classList.toggle('active', on);
-  $('arrowMode').textContent = on ? 'Arrow correction: on' : 'Arrow correction';
 }
 
 $('undo').onclick = () => { state.strokes.pop(); log('undo'); redrawInk(); };
@@ -579,27 +568,13 @@ $('clear').onclick = () => {
   state.transcript = ''; renderTranscript(); renderQuestions();
   $('card').classList.add('hidden'); redrawInk(); drawGhost(); log('clear');
 };
-$('arrowMode').onclick = () => setArrowMode(!state.arrowMode);
-$('ghostToggle').onclick = () => {
-  state.ghostVisible = !state.ghostVisible;
-  $('ghostToggle').textContent = state.ghostVisible ? 'Hide AI layer' : 'Show AI layer';
-  drawGhost();
-};
 $('mute').onclick = () => toggleMic();
-$('analyze').onclick = () => submitText();
+$('analyze').onclick = () => analyze();
 $('finish').onclick = () => finishCard();
-$('replay').onclick = () => replay();
-function submitText() {
-  const text = $('typed').value.trim();
-  if (text) {
-    state.transcript += (state.transcript ? ' ' : '') + text;
-    $('typed').value = '';
-    renderTranscript();
-    log('transcript', { text: state.transcript });
-  }
-  analyze();
-}
-$('textForm').onsubmit = (e) => { e.preventDefault(); submitText(); };
+$('transcript').addEventListener('input', (e) => {
+  state.transcript = e.target.value;
+  state.interim = '';
+});
 $('discard').onclick = () => { $('card').classList.add('hidden'); state.card = null; log('discard'); };
 let dispatching = false;
 $('approve').onclick = async () => {
@@ -672,7 +647,7 @@ $('target').onchange = () => {
 
 /* ---------- test hook ---------- */
 window.__test = {
-  addStroke(points) { state.strokes.push({ points, color: '#f4efe2', width: 3 }); redrawInk(); },
+  addStroke(points) { state.strokes.push({ points, color: '#1f1f1f', width: 3 }); redrawInk(); },
   setTranscript(t) { state.transcript = t; renderTranscript(); },
   analyze,
   voiceCommand: (text) => maybeVoiceCommand(text),

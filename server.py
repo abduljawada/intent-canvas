@@ -38,7 +38,8 @@ Return STRICT JSON only, no markdown, with this shape:
 
 Rules:
 - bbox and points_to are normalized to the image: x, y, width, height from 0 to 1.
-- Annotate only. Never redraw the whole diagram. Label regions, point at things, and ask questions in place.
+- Annotations only. Never redraw the whole diagram. Label regions, point at things, and ask questions in place.
+- An arrow, circle or underline drawn around part of the sketch is the user pointing at that region, not a new UI element. Combine it with what they say nearby, and correct your reading of that region.
 - Ask at most 2 questions at a time, and 3 to 5 in total before producing the card.
 - Only produce the card when the purpose and the region map are clear. Otherwise card is null.
 - The card's purpose and region map matter most; style details are secondary.

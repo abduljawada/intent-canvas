@@ -27,17 +27,10 @@
         </div>
         <div class="panelControls">
           <select id="target" title="Where approved cards are dispatched"></select>
-          <button id="undo" title="Undo the last stroke">Undo</button>
-          <button id="clear" title="Clear the canvas">Clear</button>
-          <button id="arrowMode" title="Point at a region and speak a correction">Arrow correction</button>
-          <button id="ghostToggle" title="Show or hide the AI layer">Hide AI layer</button>
-          <button id="replay" title="Replay this session from the server log">Replay</button>
         </div>
         <div class="row"><span id="analyzeState" class="pill">idle</span></div>
-        <div id="transcript" class="transcript" aria-live="polite"></div>
-        <form id="textForm">
-          <input id="typed" placeholder="Type instead of speaking…" autocomplete="off">
-        </form>
+        <textarea id="transcript" class="transcript" aria-label="Transcript and typing field"
+                  placeholder="Speak or type here. You can also fix the transcript."></textarea>
         <button id="analyze" class="wide">Analyze now</button>
         <button id="finish" class="wide">Finish card</button>
         <div id="questions" class="questions"></div>
@@ -70,13 +63,19 @@
           <span>Eraser</span>
         </button>
         <span class="divider" aria-hidden="true"></span>
+        <button id="undo" class="tool" title="Undo the last stroke">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7H5v-4M5.5 7.5A8 8 0 1 1 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Undo</span>
+        </button>
+        <button id="clear" class="tool" title="Clear the canvas">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Clear</span>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
         <button id="mute" class="tool" title="Toggle microphone">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          <span id="muteLabel">Mic</span>
+          <span id="micState">Mic off</span>
         </button>
-        <div class="micStatus" title="Microphone status">
-          <span id="micState" class="pill">mic off</span>
-        </div>
       </div>
     </div>
   </main>
