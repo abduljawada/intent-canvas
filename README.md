@@ -36,8 +36,9 @@ Open http://127.0.0.1:8770 (or the Pi's address from another device).
 
 In a real browser against the mock model: sketch input, pause-triggered analysis, ghost annotations, questions, intent card, editing, dispatch, arrow correction, undo, clear and ghost toggle.
 
+With the real model through the app: two calls on 19 December 2026 returned valid annotations with normalized boxes, sensible questions, and a complete editable intent card (about 25 seconds for the card).
+
 ## Not yet verified
 
-- Real model responses through this app (the API itself was tested separately).
-- Real speech input, which needs a microphone and the Surface's browser.
-- Palm rejection and pen pressure on the Surface hardware.
+- Real speech input, which needs a microphone and a supported browser.
+- Palm rejection and pen pressure on real pen hardware.
