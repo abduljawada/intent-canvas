@@ -173,8 +173,14 @@ if (SR) {
     renderTranscript(interim);
   };
   rec.onend = () => {
-    if (state.micWanted && !state.speaking && !state.micBlocked) { try { rec.start(); } catch (e) { /* already started */ } }
-    else if (!state.micWanted) setMic(false);
+    log('mic_end', { wanted: state.micWanted, speaking: state.speaking, blocked: state.micBlocked });
+    if (state.micWanted && !state.speaking && !state.micBlocked) {
+      setTimeout(() => {
+        if (state.micWanted && !state.speaking && !state.micBlocked) { try { rec.start(); } catch (e) { /* already started */ } }
+      }, 300);
+    } else if (!state.micWanted) {
+      setMic(false);
+    }
   };
   rec.onstart = () => { state.micBlocked = false; if (state.micWanted) setMic(true); };
   rec.onerror = (e) => {
@@ -229,13 +235,22 @@ function renderTranscript(interim = '') {
   el.scrollTop = el.scrollHeight;
 }
 
+let speakWatchdog = null;
 function speak(text) {
   if (!text || !window.speechSynthesis) return;
   state.speaking = true;
   try { rec && rec.stop(); } catch (e) { /* ignore */ }
+  clearTimeout(speakWatchdog);
+  speakWatchdog = setTimeout(() => {
+    if (!state.speaking) return;
+    state.speaking = false;
+    log('tts_watchdog', {});
+    if (state.micWanted && rec) { try { rec.start(); } catch (e) { /* ignore */ } }
+  }, Math.min(30000, 3000 + text.length * 100));
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'en-US'; u.rate = 1;
   u.onend = () => {
+    clearTimeout(speakWatchdog);
     state.speaking = false;
     if (state.micWanted && rec) { try { rec.start(); } catch (e) { /* ignore */ } }
   };
