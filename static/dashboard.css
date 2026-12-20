@@ -1,0 +1,148 @@
+/* Mobile markets dashboard screen for Intent Canvas.
+   Reuses the app's tokens and card language from style.css. */
+
+:root {
+  --bg: #f5f5f2;
+  --surface: #ffffff;
+  --ink: #1f1f1f;
+  --muted: #5c5c57;
+  --line: #e2e2de;
+  --accent: #5b5fc7;
+  --accent-soft: rgba(91, 95, 199, .1);
+  --danger: #d93025;
+  --up: #1a7f37;
+  --gold: #b8860b;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .12);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Single portrait phone column; fills the viewport on a phone. */
+.phone {
+  width: min(430px, 100%);
+  height: 100dvh;
+  margin: 0 auto;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---------- header ---------- */
+.topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 2px 2px 0; }
+.topLeft { min-width: 0; }
+.brand { font-weight: 700; letter-spacing: .3px; font-size: 15px; }
+.tag {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted);
+  border: 1px solid var(--line); padding: 1px 5px; border-radius: 9px; vertical-align: middle;
+}
+.sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.pill {
+  flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: .6px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; color: var(--muted);
+  white-space: nowrap;
+}
+.pill.on { color: var(--accent); border-color: var(--accent); }
+.pill.live { margin-top: 2px; }
+
+/* ---------- shared card chrome ---------- */
+.goldCard, .assetCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 14px;
+}
+
+/* ---------- gold hero card: sticks to the top ---------- */
+.goldCard {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 3px solid rgba(184, 134, 11, .55);
+}
+.cardTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.assetName { display: flex; align-items: baseline; gap: 7px; font-weight: 600; letter-spacing: .2px; min-width: 0; }
+.unit { font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: .4px; }
+.goldDot {
+  width: 9px; height: 9px; border-radius: 50%; align-self: center;
+  background: linear-gradient(135deg, #e8c65a, #b8860b);
+  box-shadow: 0 0 0 3px rgba(184, 134, 11, .14);
+}
+.priceRow { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.price { font-size: 32px; font-weight: 700; letter-spacing: -.5px; line-height: 1.1; }
+.change { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 2px 8px; }
+.change svg { width: 9px; height: 9px; }
+.change.up { color: var(--up); background: rgba(26, 127, 55, .1); }
+.change.down { color: var(--danger); background: rgba(217, 48, 37, .09); }
+.subline { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.subline .dot { opacity: .55; }
+
+.sparkWrap { position: relative; margin-top: 2px; }
+.spark { display: block; width: 100%; height: 52px; overflow: visible; }
+.spark.small { height: 40px; width: 132px; flex: none; }
+.sparkCap { position: absolute; top: 2px; right: 0; font-size: 10px; letter-spacing: .6px; color: #9a9a94; }
+
+/* ---------- market digest ---------- */
+.digest {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 14px;
+}
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.sectionHead h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .2px; }
+.digestList { list-style: none; margin: 0; padding: 0; }
+.digestList li {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.digestList li:first-child { border-top: 0; padding-top: 2px; }
+.digestList li:last-child { padding-bottom: 0; }
+.miniTag {
+  flex: none; margin-top: 1px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px;
+  border-radius: 6px; padding: 2px 6px;
+}
+.miniTag.rates { color: var(--accent); background: var(--accent-soft); }
+.miniTag.energy { color: #8a5a00; background: rgba(184, 134, 11, .12); }
+.miniTag.crypto { color: #0b6b53; background: rgba(11, 107, 83, .1); }
+.digestBody { min-width: 0; }
+.digestBody p { margin: 0; font-size: 13px; line-height: 1.35; color: #232323; }
+.meta { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+
+/* ---------- asset cards ---------- */
+.assetCard { display: flex; flex-direction: column; gap: 6px; }
+.assetHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.assetRow { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.assetPrice { font-size: 22px; font-weight: 700; letter-spacing: -.3px; line-height: 1.15; }
+.rangeLine { font-size: 11.5px; color: var(--muted); }
+
+.footNote { margin: 0 2px 4px; text-align: center; font-size: 11px; color: #9a9a94; }
+
+/* ---------- short screens ---------- */
+@media (max-height: 700px) {
+  .price { font-size: 28px; }
+  .spark { height: 42px; }
+  .digestList li { padding: 7px 0; }
+  .goldCard, .assetCard, .digest { padding: 12px; }
+}
+
+/* Wider than a phone: keep the same single column, add breathing room. */
+@media (min-width: 480px) {
+  .phone { padding-top: 18px; }
+}

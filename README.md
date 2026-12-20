@@ -43,6 +43,7 @@ Open http://127.0.0.1:8770 (or the Pi's address from another device).
 
 - `server.py` - static server plus model proxy and dispatch endpoint (stdlib only).
 - `static/index.html`, `static/style.css`, `static/app.js` - the client.
+- `static/dashboard.html`, `static/dashboard.css`, `static/dashboard.js` - mobile markets dashboard screen (sample data, served at `/static/dashboard.html`).
 - `dispatches.jsonl` - approved cards.
 
 ## Verified
