@@ -1,6 +1,7 @@
 # Hermes Board
 
-A collaborative board between a human and an agent, as a Hermes feature.
+Intent Canvas **v2**: a collaborative board between a human and an agent, as a Hermes feature.
+It lives in `v2/` of this repo; v1 (the original Intent Canvas) stays at the repo root.
 
 You are chatting with your agent, you say "let's hop on the board", you explain by drawing and talking,
 you hop off, and the conversation continues with what the board produced.
@@ -26,7 +27,8 @@ Decisions: `/home/ahmed/files/collaborative-board-decisions.md`. Wire format: `p
 ## Run
 
 ```bash
-cd /mnt/ssd/projects/hermes-board
+cd v2
+python3 -m venv .venv && .venv/bin/pip install websockets   # once
 .venv/bin/python server.py --host 0.0.0.0 --port 8780 --provider mock
 ```
 

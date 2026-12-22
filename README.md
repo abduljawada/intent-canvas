@@ -1,5 +1,7 @@
 # Intent Canvas - standalone probe
 
+> **V2 is here:** [`v2/`](v2/README.md) is **Hermes Board**, the voice-first collaborative whiteboard (GPT-Live full-duplex audio, WebSocket protocol, ghost annotations, no text chat UI). Run it with `cd v2 && python3 -m venv .venv && .venv/bin/pip install websockets && .venv/bin/python server.py --provider mock`. V1 (this page) stays at the repo root unchanged.
+
 A pen-first shared canvas: sketch a dashboard, explain it by voice, and the AI annotates the same canvas until it can turn the sketch into an approved intent card. Nothing is built after dispatch; the card is written to a queue.
 
 ## Run
