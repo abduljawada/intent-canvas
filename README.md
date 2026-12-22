@@ -20,7 +20,7 @@ Decisions: `/home/ahmed/files/collaborative-board-decisions.md`. Wire format: `p
 - `server.py`: serves the UI, hosts the `/ws` endpoint, relays events, logs the session to `sessions/<id>.jsonl`.
 - `bridge.py`: the agent side of the protocol - board model, region map, annotation lifecycle.
 - `providers/`: swappable intelligence. `mock.py` needs no model; `openai_live.py` is the GPT-Live (`gpt-live-1.2`) adapter and the board's single live voice provider; `text.py` is an OpenAI-compatible text fallback.
-- `static/`: the board UI - full-bleed dot-grid white canvas, ink + ghost layers, floating bottom toolbar (Pen, Eraser, Undo, Clear, Mic), collapsible Assistant panel with transcript, typed speech and Make card, and the editable Intent Card.
+- `static/`: the board UI - full-bleed dot-grid white canvas, ink + ghost layers, floating bottom toolbar (Pen, Eraser, Undo, Clear, Mic), collapsible Assistant panel with one editable transcript/typing field and Make card, and the editable Intent Card.
 - `scripts/` or `tests/`: end-to-end protocol test.
 
 ## Run
@@ -36,7 +36,9 @@ It is not a hard dependency: the server runs with `mock` or `text` without any O
 In the browser, the floating bottom toolbar's "Mic off/on" button starts and stops duplex
 microphone capture; it needs HTTPS or localhost and a permission grant. Typed speech or turning
 the mic off flushes the agent's queued voice (barge-in). The Assistant panel (top-right ☰ toggle)
-holds the transcript, typed speech and Make card; the Intent Card stacks underneath it, and the
+holds one editable transcript/typing field (incoming speech and transcription stream into it; type
+your reply after the transcript and press Enter to send, or Shift+Enter for a newline) plus the Send
+and Make card buttons; the Intent Card stacks underneath it, and the
 header "Layer on/off" toggle hides or shows the agent's ghost layer. Pen and Eraser act on your
 ink only; Eraser hit-tests strokes and sends `ink_erase` for each one it removes.
 

@@ -19,18 +19,66 @@ function send(msg) {
   }
 }
 
-/* ---------- transcript ---------- */
+/* ---------- transcript + typing field ---------- */
+// The single editable field holds the committed transcript plus the user's unsent draft.
+// `transcriptEntries` is the transcript source of truth; `draft` is whatever the user typed
+// after it. Incoming messages re-render the committed part and leave the draft intact.
 const transcriptEntries = [];
+let draft = "";
 
-function renderTranscript() {
-  transcriptEl.replaceChildren();
-  for (const entry of transcriptEntries) {
-    const div = document.createElement("div");
-    div.className = "msg " + entry.role;
-    div.textContent = entry.text;
-    transcriptEl.appendChild(div);
+function committedText() {
+  return transcriptEntries.map((entry) => entry.text).join("\n");
+}
+
+function composeField() {
+  const committed = committedText();
+  if (!draft) return committed;
+  return committed ? committed + "\n" + draft : draft;
+}
+
+function isAtBottom(el) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= 4;
+}
+
+// Read the textarea back into `draft`, so typing anywhere in the field is never lost.
+function syncDraftFromField() {
+  const value = transcriptEl.value;
+  const committed = committedText();
+  if (value.startsWith(committed)) {
+    let rest = value.slice(committed.length);
+    if (committed && rest.startsWith("\n")) rest = rest.slice(1);
+    draft = rest;
+    return;
   }
-  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  if (!committed) { draft = value; return; }
+  if (draft && value.endsWith(draft)) return;  // only the transcript body was edited
+  // The user typed inside the committed transcript (or replaced the field): keep what they
+  // added as the draft instead of dropping it on the next render.
+  let p = 0;
+  const maxP = Math.min(committed.length, value.length);
+  while (p < maxP && committed[p] === value[p]) p++;
+  let s = 0;
+  while (s < committed.length - p && s < value.length - p &&
+         committed[committed.length - 1 - s] === value[value.length - 1 - s]) s++;
+  draft = value.slice(p, value.length - s);
+}
+
+function renderTranscript(forceScroll = false) {
+  const el = transcriptEl;
+  const active = document.activeElement === el;
+  const atBottom = isAtBottom(el);
+  const scrollTop = el.scrollTop;
+  const caretFromEnd = active ? Math.max(0, el.value.length - el.selectionEnd) : null;
+  el.value = composeField();
+  if (active) {
+    const pos = Math.max(0, el.value.length - caretFromEnd);
+    try { el.setSelectionRange(pos, pos); } catch (e) { /* not focusable right now */ }
+  }
+  if (forceScroll || atBottom) {
+    el.scrollTop = el.scrollHeight;
+  } else {
+    el.scrollTop = scrollTop;
+  }
 }
 
 function addTranscript(text, role = "agent") {
@@ -175,13 +223,15 @@ $("cardCloseX").onclick = () => { cardEl.classList.add("hidden"); };
 
 /* ---------- typed speech + card request ---------- */
 const sayForm = $("sayForm");
-const sayInput = $("sayInput");
+
+transcriptEl.addEventListener("input", syncDraftFromField);
 
 function submitSay() {
-  const text = sayInput.value.trim();
+  syncDraftFromField();
+  const text = draft.trim();
   if (!text) return;
-  sayInput.value = "";
   audio.flush();  // barge-in: stop the agent's queued speech when the user speaks
+  draft = "";
   addTranscript("You: " + text, "you");
   send({ type: "speech", text: text, t: Date.now() / 1000 });
 }
@@ -191,11 +241,10 @@ sayForm.addEventListener("submit", (e) => {
   submitSay();
 });
 
-sayInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    submitSay();
-  }
+transcriptEl.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;  // Shift+Enter inserts a newline
+  e.preventDefault();
+  submitSay();
 });
 
 $("cardBtn").onclick = () => send({ type: "card_request" });
