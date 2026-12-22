@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Hermes Board</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas id="ink"></canvas>
+<canvas id="ghost"></canvas>
+<div id="topbar">
+  <span id="status">connecting...</span>
+  <button id="hideGhost">Hide agent layer</button>
+  <button id="undo">Undo</button>
+  <button id="clear">Clear</button>
+  <button id="cardBtn">Make card</button>
+</div>
+<div id="transcript"></div>
+<div id="cardOverlay" hidden>
+  <div id="cardHead">
+    <h2>Intent card</h2>
+    <button id="cardClose">Close</button>
+  </div>
+  <pre id="cardText"></pre>
+</div>
+<form id="sayForm">
+  <input id="sayInput" autocomplete="off" placeholder="Type what you would say out loud...">
+  <button type="submit">Send</button>
+</form>
+<script src="/ink.js"></script>
+<script src="/ghost.js"></script>
+<script src="/audio.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
