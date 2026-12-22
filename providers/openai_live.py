@@ -10,7 +10,9 @@ Spec: https://developers.openai.com/api/docs/guides/voice-websockets
 - Audio in: {"type": "session.input_audio.append", "audio": "<base64 pcm16>"}
 - Audio out:{"type": "session.output_audio.delta", "delta": "<base64 pcm16>"}
 - Text:     {"type": "session.input_transcript.delta" / "session.output_transcript.delta", "delta": "..."}
-- Context:  {"type": "session.thinking.append", "delegation_id": null, "content": "..."}
+- Context:  {"type": "session.instructions.append", "delegation_id": null, "content": "..."}
+              (developer instructions survive compaction and are included in future
+              backend delegations; 500-token content limit)
 - Errors:   {"type": "error", "error": {...}}
 - Close:    session.closed (the server also expires a session if audio stops; we stream
               silence while the user is quiet).
@@ -33,7 +35,11 @@ DEFAULT_DELEGATION_MODEL = "gpt-6-luna"
 SILENCE_SAMPLES = 4096
 DEFAULT_SILENCE_INTERVAL = SILENCE_SAMPLES / 24000.0  # ~170 ms
 MAX_TOOL_TEXT = 160
-MAX_CONTEXT_CHARS = 1800
+# session.instructions.append is limited to 500 tokens; stay comfortably below that.
+MAX_CONTEXT_CHARS = 1200
+CONTEXT_MARKER = "Board context:\n"
+DEFAULT_CONTEXT_DEBOUNCE = 0.8
+DEFAULT_CONTEXT_MIN_INTERVAL = 2.0
 
 DEFAULT_INSTRUCTIONS = (
     "You are the voice of a collaborative whiteboard agent. The human draws and talks. "
@@ -77,6 +83,8 @@ class OpenAILiveProvider:
         bridge=None,
         silence_interval=DEFAULT_SILENCE_INTERVAL,
         tool_batch_delay=0.05,
+        context_debounce=DEFAULT_CONTEXT_DEBOUNCE,
+        context_min_interval=DEFAULT_CONTEXT_MIN_INTERVAL,
     ):
         self.model = model
         self.api_key_env = api_key_env
@@ -86,6 +94,8 @@ class OpenAILiveProvider:
         self.bridge = bridge
         self.silence_interval = silence_interval
         self.tool_batch_delay = tool_batch_delay
+        self.context_debounce = context_debounce
+        self.context_min_interval = context_min_interval
         self.ws = None
         self.session_id = None
         self.on_message = None
@@ -98,6 +108,9 @@ class OpenAILiveProvider:
         self._pending_context = []
         self._pending_tool_calls = {}
         self._tool_flush = None
+        self._context_task = None
+        self._context_event = None
+        self._last_context_at = None
         self._context_counter = 0
         self._fallback_id = 1
         self._silence_b64 = base64.b64encode(b"\x00" * (SILENCE_SAMPLES * 2)).decode("ascii")
@@ -315,13 +328,43 @@ class OpenAILiveProvider:
     async def handle(self, event, bridge):
         if bridge is not None:
             self.bridge = bridge
+        if isinstance(event, dict) and event.get("type") in ("ink", "ink_erase"):
+            try:
+                self._schedule_context(bridge if bridge is not None else self.bridge, event)
+            except Exception:
+                pass
         return []
+
+    def _schedule_context(self, bridge, event):
+        """Debounce ink/ink_erase into one silent board-context push."""
+        if bridge is None or self._closed or self._closing:
+            return
+        self._context_event = event
+        if self._context_task is not None and not self._context_task.done():
+            self._context_task.cancel()
+        self._context_task = asyncio.create_task(self._debounced_context(bridge))
+
+    async def _debounced_context(self, bridge):
+        try:
+            await asyncio.sleep(self.context_debounce)
+            if self._last_context_at is not None:
+                wait = self.context_min_interval - (time.monotonic() - self._last_context_at)
+                if wait > 0:
+                    await asyncio.sleep(wait)
+            if self._closed or self._closing:
+                return
+            await self.send_context(bridge.board_summary(self._context_event))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return
 
     async def send_context(self, text: str):
         """Send board context to GPT-Live silently.
 
-        Uses session.thinking.append with delegation_id null (the mechanism docs recommend for
-        general session context under Responses delegation; 500-token content limit).
+        Uses session.instructions.append with delegation_id null: developer instructions stay in
+        conversation history through compaction and are included in future backend delegations
+        (which is what actually calls the annotate tool). 500-token content limit.
         """
         if not text or self._closed:
             return
@@ -330,20 +373,53 @@ class OpenAILiveProvider:
             return
         await self._send_context_now(text)
 
+    @staticmethod
+    def _format_context(text):
+        """Fit board context under MAX_CONTEXT_CHARS without dropping the newest lines.
+
+        When over budget, older lines are dropped from the front of the body (after the
+        stroke-count header), keeping the newest strokes, transcript and latest speech.
+        """
+        budget = MAX_CONTEXT_CHARS - len(CONTEXT_MARKER)
+        if len(text) <= budget:
+            return CONTEXT_MARKER + text
+        lines = text.split("\n")
+        header = None
+        rest = lines
+        if lines and lines[0].startswith("Strokes ("):
+            header = lines[0]
+            rest = lines[1:]
+        kept = []
+        used = (len(header) + 1) if header else 0
+        for line in reversed(rest):
+            cost = len(line) + 1
+            if used + cost > budget:
+                break
+            kept.append(line)
+            used += cost
+        kept.reverse()
+        if not kept and rest:
+            room = budget - used
+            if room > 0:
+                kept = [rest[-1][:room]]
+        parts = ([header] if header else []) + kept
+        return (CONTEXT_MARKER + "\n".join(parts))[:MAX_CONTEXT_CHARS]
+
     async def _send_context_now(self, text):
         if self.ws is None:
             return
         self._context_counter += 1
-        content = ("Board context:\n" + text)[:MAX_CONTEXT_CHARS]
+        content = self._format_context(text)
         try:
             await self.ws.send(json.dumps({
-                "type": "session.thinking.append",
+                "type": "session.instructions.append",
                 "event_id": "board_context_%d" % self._context_counter,
                 "delegation_id": None,
                 "content": content,
             }))
         except Exception:
             return
+        self._last_context_at = time.monotonic()
 
     async def _flush_context(self):
         pending = self._pending_context
@@ -367,6 +443,14 @@ class OpenAILiveProvider:
     async def close(self):
         self._closing = True
         self._stop_keepalive()
+        if self._context_task is not None:
+            if not self._context_task.done():
+                self._context_task.cancel()
+                try:
+                    await self._context_task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            self._context_task = None
         if self._tool_flush is not None and not self._tool_flush.done():
             self._tool_flush.cancel()
         self._tool_flush = None

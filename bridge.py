@@ -1,6 +1,9 @@
 """The agent side of the board protocol: board model, annotation lifecycle, provider dispatch."""
 import inspect
 
+# Keep board summaries inside the 500-token (about 1200 char) context append limit.
+MAX_SUMMARY_STROKES = 25
+
 
 def _boxes_overlap(a, b) -> bool:
     return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
@@ -105,9 +108,16 @@ class Bridge:
         }
 
     def board_summary(self, event: dict = None) -> str:
-        parts = ["Strokes (%d):" % len(self.strokes)]
-        for sid in sorted(self.strokes, key=lambda k: (k is None, k)):
-            st = self.strokes[sid]
+        # Strokes are kept in insertion order, so the tail is the most recent ink.
+        items = list(self.strokes.items())
+        total = len(items)
+        shown = items[-MAX_SUMMARY_STROKES:]
+        header = "Strokes (%d" % total
+        if total > len(shown):
+            header += ", showing last %d" % len(shown)
+        header += "):"
+        parts = [header]
+        for sid, st in shown:
             parts.append("- id %s box %s points %d" % (sid, st.get("box"), len(st.get("points", []))))
         if self.transcript:
             parts.append("Transcript: " + " ".join(self.transcript[-6:]))

@@ -73,12 +73,14 @@ class LiveProviderTest(unittest.IsolatedAsyncioTestCase):
         if getattr(self, "provider", None) is not None:
             await self.provider.close()
 
-    def make_provider(self, with_bridge=False):
-        self.provider = OpenAILiveProvider(
-            api_key_env="HERMES_BOARD_TEST_KEY",
-            silence_interval=0,
-            tool_batch_delay=0.01,
-        )
+    def make_provider(self, with_bridge=False, **kwargs):
+        defaults = {
+            "api_key_env": "HERMES_BOARD_TEST_KEY",
+            "silence_interval": 0,
+            "tool_batch_delay": 0.01,
+        }
+        defaults.update(kwargs)
+        self.provider = OpenAILiveProvider(**defaults)
         self.bridge = Bridge(self.provider) if with_bridge else None
         if self.bridge is not None:
             self.provider.attach_bridge(self.bridge)
@@ -268,29 +270,186 @@ class LiveProviderTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(await self.bridge.handle({"type": "speech", "text": "this is the header"}), [])
         self.assertEqual(await self.bridge.handle({"type": "card_request"}), [])
+        self.assertEqual(await self.bridge.handle({"type": "view", "box": [0, 0, 10, 10]}), [])
         self.assertEqual(await self.bridge.handle({"type": "ink_erase", "id": 1}), [])
         self.assertEqual(self.bridge.transcript, ["this is the header"])
         # Provider handle is also directly awaitable and tolerates a bridge.
-        self.assertEqual(await provider.handle({"type": "speech", "text": "x"}, self.bridge), [])
+        for event in (
+            {"type": "speech", "text": "x"},
+            {"type": "card_request"},
+            {"type": "view"},
+            {"type": "ink", "stroke": {"id": 2, "points": [], "box": [0, 0, 1, 1]}},
+            {"type": "ink_erase", "id": 2},
+        ):
+            self.assertEqual(await provider.handle(event, self.bridge), [])
 
-    async def test_send_context_uses_thinking_append_after_start(self):
+    async def test_send_context_uses_instructions_append_after_start(self):
         provider = self.make_provider()
         await provider.connect(self.on_message)
         await provider.send_context("Strokes (1): id 1 box [0, 0, 10, 10]")
-        self.assertEqual([m for m in self.fake_ws.sent if m.get("type") == "session.thinking.append"], [])
+        self.assertEqual([m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"], [])
         self.fake_ws.push({"type": "session.started", "session": {"id": "live_3"}})
         await spin()
-        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.thinking.append"]
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
         self.assertEqual(len(appends), 1)
         self.assertIsNone(appends[0]["delegation_id"])
+        self.assertTrue(appends[0]["content"].startswith("Board context:\n"))
         self.assertIn("Strokes (1)", appends[0]["content"])
         self.assertTrue(appends[0]["event_id"].startswith("board_context_"))
+        self.assertEqual([m for m in self.fake_ws.sent if m.get("type") == "session.thinking.append"], [])
 
         await provider.send_context("z" * 5000)
-        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.thinking.append"]
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
         self.assertEqual(len(appends), 2)
         self.assertLessEqual(len(appends[1]["content"]), openai_live.MAX_CONTEXT_CHARS)
         self.assertNotEqual(appends[0]["event_id"], appends[1]["event_id"])
+
+    async def test_ink_burst_debounces_to_one_context_append(self):
+        provider = self.make_provider(
+            with_bridge=True, context_debounce=0.03, context_min_interval=0.05,
+        )
+        await provider.connect(self.on_message)
+        self.fake_ws.push({"type": "session.started", "session": {"id": "live_burst"}})
+        await spin()
+        self.fake_ws.sent.clear()
+
+        for i in range(1, 6):
+            self.assertEqual(await self.bridge.handle({
+                "type": "ink",
+                "stroke": {"id": i, "points": [[1, 1, 0.5], [5, 5, 0.5]], "box": [1, 1, 5, 5]},
+            }), [])
+        # Not sent synchronously, not one per stroke.
+        self.assertEqual([m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"], [])
+        await asyncio.sleep(0.01)
+        self.assertEqual([m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"], [])
+        await asyncio.sleep(0.08)
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 1)
+        self.assertEqual(appends[0]["delegation_id"], None)
+        self.assertIn("Strokes (5):", appends[0]["content"])
+        self.assertIn("id 5", appends[0]["content"])
+        # Ink context never asks the model to speak or creates a response.
+        self.assertEqual([m for m in self.fake_ws.sent if m.get("type") == "response.create"], [])
+
+    async def test_ink_context_is_throttled_and_erase_marks_dirty(self):
+        provider = self.make_provider(
+            with_bridge=True, context_debounce=0.02, context_min_interval=0.2,
+        )
+        await provider.connect(self.on_message)
+        self.fake_ws.push({"type": "session.started", "session": {"id": "live_throttle"}})
+        await spin()
+        self.fake_ws.sent.clear()
+
+        await self.bridge.handle({
+            "type": "ink", "stroke": {"id": 1, "points": [[1, 1, 0.5]], "box": [1, 1, 2, 2]},
+        })
+        await asyncio.sleep(0.06)
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 1)
+
+        # Another ink event cannot push sooner than context_min_interval.
+        await self.bridge.handle({
+            "type": "ink_erase", "id": 1,
+        })
+        await asyncio.sleep(0.06)
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 1)
+        await asyncio.sleep(0.2)
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 2)
+        self.assertIn("Strokes (0):", appends[1]["content"])
+
+    async def test_speech_and_card_request_send_context_immediately(self):
+        provider = self.make_provider(
+            with_bridge=True, context_debounce=5.0, context_min_interval=5.0,
+        )
+        await provider.connect(self.on_message)
+        self.fake_ws.push({"type": "session.started", "session": {"id": "live_immediate"}})
+        await spin()
+        self.fake_ws.sent.clear()
+
+        speech = {"type": "speech", "text": "label the box I just drew as header"}
+        await self.bridge.handle(speech)
+        await provider.send_context(self.bridge.board_summary(speech))
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 1)
+        self.assertIn("Latest speech: label the box I just drew as header", appends[0]["content"])
+
+        card = {"type": "card_request"}
+        await self.bridge.handle(card)
+        await provider.send_context(self.bridge.board_summary(card))
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 2)
+        self.assertIn("The human asked for the intent card now.", appends[1]["content"])
+
+    async def test_context_content_is_capped_and_keeps_newest_lines(self):
+        provider = self.make_provider(with_bridge=True)
+        await provider.connect(self.on_message)
+        self.fake_ws.push({"type": "session.started", "session": {"id": "live_cap"}})
+        await spin()
+        self.fake_ws.sent.clear()
+
+        for i in range(1, 61):
+            self.bridge.strokes[i] = {
+                "id": i,
+                "points": [[100, 100, 0.5], [300, 100, 0.5], [300, 200, 0.5], [100, 200, 0.5]],
+                "box": [100, 100, 300, 200],
+            }
+        self.bridge.transcript = [
+            "hello there, this is a longer earlier transcript line to force trimming of older strokes"
+        ]
+        summary = self.bridge.board_summary({
+            "type": "speech", "text": "label the box I just drew as header",
+        })
+        self.assertIn("Strokes (60, showing last 25):", summary)
+        self.assertNotIn("id 1 ", summary)
+        self.assertIn("id 36", summary)
+        self.assertIn("id 60", summary)
+        self.assertIn(
+            "Transcript: hello there, this is a longer earlier transcript line to force trimming of older strokes",
+            summary,
+        )
+        self.assertIn("Latest speech: label the box I just drew as header", summary)
+        self.assertGreater(len(summary), openai_live.MAX_CONTEXT_CHARS)
+
+        await provider.send_context(summary)
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 1)
+        content = appends[0]["content"]
+        self.assertLessEqual(len(content), openai_live.MAX_CONTEXT_CHARS)
+        self.assertTrue(content.startswith("Board context:\n"))
+        self.assertIn("Strokes (60, showing last 25):", content)
+        # Oldest shown strokes were trimmed, newest lines kept intact.
+        self.assertNotIn("id 36", content)
+        self.assertIn("id 60", content)
+        self.assertIn(
+            "Transcript: hello there, this is a longer earlier transcript line to force trimming of older strokes",
+            content,
+        )
+        self.assertIn("Latest speech: label the box I just drew as header", content)
+
+        # A single oversized line is still capped and keeps the marker.
+        await provider.send_context("z" * 5000)
+        appends = [m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"]
+        self.assertEqual(len(appends), 2)
+        self.assertLessEqual(len(appends[1]["content"]), openai_live.MAX_CONTEXT_CHARS)
+        self.assertTrue(appends[1]["content"].startswith("Board context:\n"))
+
+    async def test_close_cancels_pending_ink_context(self):
+        provider = self.make_provider(
+            with_bridge=True, context_debounce=0.1, context_min_interval=0.1,
+        )
+        await provider.connect(self.on_message)
+        self.fake_ws.push({"type": "session.started", "session": {"id": "live_close"}})
+        await spin()
+        self.fake_ws.sent.clear()
+        await self.bridge.handle({
+            "type": "ink", "stroke": {"id": 1, "points": [[1, 1, 0.5]], "box": [1, 1, 2, 2]},
+        })
+        await provider.close()
+        await asyncio.sleep(0.2)
+        self.assertEqual([m for m in self.fake_ws.sent if m.get("type") == "session.instructions.append"], [])
+        self.assertIsNone(provider._context_task)
 
     async def test_close_sends_session_close(self):
         provider = self.make_provider()
