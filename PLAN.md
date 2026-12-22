@@ -14,11 +14,11 @@ Principles that drive the design: the board protocol is the real work, the model
 ## 2. Components
 
 **Client (`static/`, vanilla JS, no build step)**
-- `ink.js`: pen/mouse strokes, pointer capture, touch ignored while the pen is down, stroke ids, bounding boxes, undo/erase.
+- `ink.js`: pen/mouse strokes, pointer capture, touch ignored while the pen is down, stroke ids, bounding boxes, undo/erase, and an eraser tool that hit-tests strokes.
 - `ghost.js`: the agent's layer. Renders labels, arrows and question bubbles anchored to regions. Any mark whose region's ink has changed since arrival is dropped (provisional marks).
 - `audio.js`: mic capture, PCM streaming up, PCM playback queue down through one shared 24 kHz AudioContext, barge-in that flushes the queue and stops the current chunk.
-- `app.js`: websocket client, event dispatch, transcript strip, card overlay (edit, approve, discard).
-- `index.html` / `style.css`: full-bleed canvas, mobile-first.
+- `app.js`: websocket client, event dispatch, toolbar tools, assistant panel transcript, intent card fields, mic wiring.
+- `index.html` / `style.css`: full-bleed dot-grid canvas with the Intent Canvas light theme, floating bottom toolbar and collapsible assistant/card sidebar, mobile-first.
 
 **Server (`server.py`, Python stdlib + websockets)**
 - Static file serving.

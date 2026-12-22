@@ -1,17 +1,202 @@
-html, body { margin: 0; height: 100%; overflow: hidden; background: #f7f4ec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #2f2a22; }
-canvas { position: absolute; inset: 0; touch-action: none; }
+:root {
+  --bg: #f5f5f2;
+  --surface: #ffffff;
+  --ink: #1f1f1f;
+  --muted: #5c5c57;
+  --line: #e2e2de;
+  --accent: #5b5fc7;
+  --accent-soft: rgba(91, 95, 199, .1);
+  --danger: #d93025;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .12);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  overflow: hidden;
+  font: 14px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+main { position: fixed; inset: 0; }
+
+/* ---------- full-bleed white canvas ---------- */
+#canvasWrap {
+  position: absolute; inset: 0; overflow: hidden; touch-action: none;
+  background-color: #ffffff;
+  background-image: radial-gradient(circle, rgba(31, 31, 31, .07) 1px, transparent 1.2px);
+  background-size: 26px 26px;
+}
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#ink { cursor: crosshair; }
 #ghost { pointer-events: none; }
-#topbar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; z-index: 3; }
-#topbar button { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid #c9c2b2; background: #fffdf7; color: #3b362c; cursor: pointer; }
-#topbar button:hover { border-color: #8a7f68; }
-#status { font-size: 12px; color: #8a8271; margin-right: 4px; }
-#transcript { position: absolute; left: 8px; bottom: 52px; max-width: 60%; max-height: 30%; overflow-y: auto; font-size: 13px; color: #4a4438; z-index: 3; pointer-events: none; }
-#transcript div { background: rgba(255, 253, 247, 0.85); border-radius: 6px; padding: 2px 6px; margin-top: 2px; }
-#sayForm { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px; z-index: 3; }
-#sayInput { flex: 1; font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 8px; border: 1px solid #c9c2b2; background: #fffdf7; }
-#sayForm button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #c9c2b2; background: #fffdf7; cursor: pointer; }
-#cardOverlay { position: absolute; top: 52px; left: 8px; right: 8px; background: #fffdf7; border: 1px solid #c9c2b2; border-radius: 12px; padding: 12px 16px; z-index: 5; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18); max-height: 55%; overflow-y: auto; }
-#cardHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-#cardHead h2 { font-size: 16px; margin: 0; }
-#cardHead button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 1px solid #c9c2b2; background: #fffdf7; cursor: pointer; }
-#cardText { white-space: pre-wrap; font-family: inherit; font-size: 13px; margin: 8px 0 0; }
+#hint {
+  position: absolute; left: calc((100% - 346px) / 2); top: 44%; transform: translate(-50%, -50%);
+  width: min(420px, calc(100% - 390px));
+  color: #9a9a94; font-size: 18px; line-height: 1.35; pointer-events: none; text-align: center;
+}
+
+/* ---------- corner HUD ---------- */
+.hud {
+  position: absolute; top: 16px; left: 18px; z-index: 4;
+  display: flex; align-items: center; gap: 10px; pointer-events: none;
+}
+.brandLine { display: flex; align-items: center; gap: 8px; }
+.brand { font-weight: 700; letter-spacing: .3px; color: #2b2b2b; }
+.tag {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted);
+  border: 1px solid var(--line); padding: 1px 5px; border-radius: 9px; vertical-align: middle;
+  background: rgba(255, 255, 255, .7);
+}
+.status { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+.fab {
+  position: absolute; top: 16px; right: 16px; z-index: 7;
+  width: 40px; height: 40px; border-radius: 50%; padding: 0;
+  color: #333; background: rgba(255, 255, 255, .94);
+  border: 1px solid var(--line); backdrop-filter: blur(10px); box-shadow: var(--shadow);
+  font-size: 16px; cursor: pointer;
+}
+.fab:hover { background: #fff; }
+
+/* ---------- assistant panel (floating card) ---------- */
+#sidebar {
+  position: absolute; top: 66px; right: 16px; bottom: 20px;
+  width: min(330px, calc(100vw - 32px)); z-index: 6;
+  display: flex; flex-direction: column; gap: 8px;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  pointer-events: none; padding: 0 2px 2px 0;
+}
+#panel {
+  flex: 0 0 auto; pointer-events: auto;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px;
+  background: rgba(255, 255, 255, .96); backdrop-filter: blur(14px);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
+}
+#panel.collapsed { display: none; }
+.panelHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.headLeft { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.headRight { display: flex; align-items: center; gap: 4px; }
+.panelTitle { font-weight: 600; letter-spacing: .3px; color: #333; }
+.iconBtn {
+  background: transparent; border: 0; color: var(--muted); font-size: 16px;
+  padding: 2px 6px; cursor: pointer; border-radius: 6px;
+}
+.iconBtn:hover { background: #f0f0ee; }
+
+/* ---------- generic controls ---------- */
+button {
+  font: inherit; color: var(--ink); background: #fafaf8;
+  border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; cursor: pointer;
+}
+button:hover { background: #f0f0ee; }
+button.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+button.wide { width: 100%; margin: 4px 0; }
+.buttonRow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.buttonRow button { margin: 0; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:hover { background: #4d51b5; }
+button.discard { background: transparent; color: #666; border-color: var(--line); }
+
+.row { display: flex; gap: 6px; }
+.pill {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .6px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; color: var(--muted);
+  white-space: nowrap;
+}
+.pill.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.pill.live { color: var(--accent); border-color: var(--accent); }
+.pill.warn { color: var(--danger); border-color: rgba(217, 48, 37, .45); }
+.pillBtn {
+  font-size: 11px; letter-spacing: .2px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
+  color: var(--accent); border-color: var(--accent); background: var(--accent-soft);
+  white-space: nowrap;
+}
+.pillBtn.off { color: var(--muted); border-color: var(--line); background: transparent; }
+
+/* ---------- transcript log ---------- */
+.transcript {
+  flex: none; min-height: 90px; max-height: 160px; overflow-y: auto;
+  background: #fafaf8; border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px; color: var(--ink); font-size: 13px; line-height: 1.45;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.transcript:empty::before {
+  content: "The transcript will appear here.";
+  color: #9a9a94;
+}
+.msg { word-break: break-word; }
+.msg.you { color: var(--ink); }
+.msg.agent { color: var(--accent); }
+.msg.system { color: var(--muted); font-size: 12px; }
+
+.sayForm { display: flex; flex-direction: column; gap: 6px; }
+#sayInput {
+  width: 100%; min-height: 46px; max-height: 120px; resize: vertical;
+  background: #fafaf8; border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.45;
+}
+#sayInput::placeholder { color: #9a9a94; }
+#sayInput:focus, .card textarea:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* ---------- floating bottom toolbar ---------- */
+.toolbar {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  z-index: 10; display: flex; align-items: center; gap: 4px;
+  padding: 8px 10px; border-radius: 18px;
+  background: rgba(255, 255, 255, .96); backdrop-filter: blur(16px);
+  border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.tool {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  min-width: 64px; padding: 7px 12px 6px; border-radius: 12px;
+  background: transparent; border: 1px solid transparent;
+  color: var(--muted); font-size: 11px; letter-spacing: .4px;
+}
+.tool svg { width: 20px; height: 20px; }
+.tool:hover { background: #f0f0ee; color: var(--ink); }
+.tool.active { color: var(--accent); background: var(--accent-soft); border-color: rgba(91, 95, 199, .35); }
+.tool.on { color: var(--danger); background: rgba(217, 48, 37, .08); border-color: rgba(217, 48, 37, .35); }
+/* a square swatch means ink; the mic state is a word, not a dot */
+.penDot { display: inline-block; width: 9px; height: 9px; margin-left: 3px; border-radius: 2px; background: #1f1f1f; vertical-align: middle; }
+.toolbar .divider { width: 1px; height: 34px; background: var(--line); margin: 0 4px; }
+
+/* ---------- intent card ---------- */
+.card {
+  flex: 0 0 auto; width: 100%; pointer-events: auto;
+  background: #ffffff; color: #232323; border: 1px solid var(--line);
+  border-radius: 16px; padding: 10px 12px; box-shadow: var(--shadow);
+}
+.card.hidden { display: none; }
+.cardHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; gap: 8px; }
+.cardHead strong { font-size: 15px; }
+.cardHead .headRight { display: flex; align-items: center; gap: 4px; }
+.card label {
+  display: block; margin: 6px 0 3px; font-size: 11px; text-transform: uppercase;
+  letter-spacing: .7px; color: #777;
+}
+.card textarea {
+  width: 100%; font: inherit; font-size: 13px; line-height: 1.35; color: #232323; background: #ffffff;
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; resize: vertical;
+}
+.cardActions { display: flex; gap: 8px; margin-top: 8px; }
+.cardActions button { padding: 5px 10px; }
+.cardActions .discard { flex: 1; }
+
+/* ---------- short screens (phone landscape) ---------- */
+@media (max-height: 520px) and (min-width: 641px) {
+  #sidebar { bottom: 100px; }
+}
+
+/* ---------- small screens ---------- */
+@media (max-width: 640px) {
+  .hud { left: 12px; }
+  #hint { left: 50%; width: 80%; font-size: 16px; }
+  .toolbar { bottom: 10px; padding: 6px 8px; gap: 2px; }
+  .tool { min-width: 48px; padding: 6px 6px 5px; }
+  .tool svg { width: 18px; height: 18px; }
+  #sidebar { top: 64px; left: 12px; right: 12px; bottom: 104px; width: auto; }
+}

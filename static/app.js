@@ -1,8 +1,15 @@
 // App: wires the ink layer, the ghost layer, the websocket and the server's agent messages.
-const statusEl = document.getElementById("status");
-const transcriptEl = document.getElementById("transcript");
-const cardOverlay = document.getElementById("cardOverlay");
-const cardText = document.getElementById("cardText");
+const $ = (id) => document.getElementById(id);
+
+const statusEl = $("status");
+const agentStateEl = $("agentState");
+const transcriptEl = $("transcript");
+const panelEl = $("panel");
+const panelToggle = $("panelToggle");
+const panelClose = $("panelClose");
+const ghostToggle = $("ghostToggle");
+const cardEl = $("card");
+const hintEl = $("hint");
 
 const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
 
@@ -12,66 +19,208 @@ function send(msg) {
   }
 }
 
-function addTranscript(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  transcriptEl.appendChild(div);
+/* ---------- transcript ---------- */
+const transcriptEntries = [];
+
+function renderTranscript() {
+  transcriptEl.replaceChildren();
+  for (const entry of transcriptEntries) {
+    const div = document.createElement("div");
+    div.className = "msg " + entry.role;
+    div.textContent = entry.text;
+    transcriptEl.appendChild(div);
+  }
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
 }
 
-const ghost = new GhostLayer(document.getElementById("ghost"));
+function addTranscript(text, role = "agent") {
+  transcriptEntries.push({ role: role, text: text, mergeable: false });
+  if (transcriptEntries.length > 300) transcriptEntries.splice(0, transcriptEntries.length - 300);
+  renderTranscript();
+}
+
+// Streaming transcript deltas: merge consecutive chunks from the same speaker under one prefix.
+function addTranscriptDelta(prefix, delta, role) {
+  const last = transcriptEntries[transcriptEntries.length - 1];
+  if (last && last.mergeable && last.role === role) {
+    last.raw += delta;
+    last.text = last.prefix + last.raw;
+  } else {
+    transcriptEntries.push({ role: role, prefix: prefix, raw: delta, text: prefix + delta, mergeable: true });
+    if (transcriptEntries.length > 300) transcriptEntries.splice(0, transcriptEntries.length - 300);
+  }
+  renderTranscript();
+}
+
+/* ---------- ink + ghost ---------- */
+const ghost = new GhostLayer($("ghost"));
 const ink = new InkBoard(
-  document.getElementById("ink"),
+  $("ink"),
   (stroke) => {
     ghost.overlap(stroke.box);  // provisional marks expire when ink changes beneath them
+    if (hintEl) hintEl.style.display = "none";
     send({ type: "ink", stroke: stroke });
   },
   (id) => send({ type: "ink_erase", id: id })
 );
 
+/* ---------- tools ---------- */
+const penTool = $("penTool");
+const eraserTool = $("eraserTool");
+
+function setTool(tool) {
+  const active = ink.setTool(tool);
+  penTool.classList.toggle("active", active === "pen");
+  eraserTool.classList.toggle("active", active === "eraser");
+}
+
+penTool.onclick = () => setTool("pen");
+eraserTool.onclick = () => setTool("eraser");
+$("undo").onclick = () => ink.undo();
+$("clear").onclick = () => ink.clearAll();
+
+/* ---------- assistant panel ---------- */
+function setPanel(open) {
+  panelEl.classList.toggle("collapsed", !open);
+  panelToggle.setAttribute("aria-expanded", String(open));
+}
+
+panelToggle.onclick = () => setPanel(panelEl.classList.contains("collapsed"));
+panelClose.onclick = () => setPanel(false);
+
+function setAgentState(label, kind) {
+  agentStateEl.textContent = label;
+  agentStateEl.className = "pill" + (kind ? " " + kind : "");
+}
+
+/* ---------- agent layer toggle ---------- */
+ghostToggle.onclick = () => {
+  const visible = ghost.toggle();
+  ghostToggle.textContent = visible ? "Layer on" : "Layer off";
+  ghostToggle.classList.toggle("off", !visible);
+  ghostToggle.setAttribute("aria-pressed", String(visible));
+};
+
+/* ---------- audio ---------- */
 const audio = new DuplexAudio(send);
-const micBtn = document.getElementById("micBtn");
+const micBtn = $("micBtn");
+const micState = $("micState");
 
-function updateMicButton() {
-  if (!micBtn) return;
+function updateMicButton(label) {
+  micState.textContent = label || (audio.enabled ? "Mic on" : "Mic off");
+  micBtn.classList.toggle("on", audio.enabled);
+}
+
+micBtn.onclick = async () => {
   if (audio.enabled) {
-    micBtn.textContent = "Mic on";
-  } else {
-    micBtn.textContent = "Mic off";
-  }
-}
-
-if (micBtn) {
-  micBtn.onclick = async () => {
-    if (audio.enabled) {
-      audio.stop();
-      audio.flush();
-      updateMicButton();
-      return;
-    }
-    micBtn.textContent = "Mic starting...";
-    const ok = await audio.start();
-    if (!ok) {
-      audio.flush();
-      micBtn.textContent = "Mic unavailable";
-      addTranscript("Agent: microphone unavailable (needs HTTPS or localhost and permission)");
-      return;
-    }
+    audio.stop();
+    audio.flush();  // barge-in: stop queued/playing agent speech when the mic goes off
     updateMicButton();
-  };
+    return;
+  }
+  micState.textContent = "Mic starting…";
+  const ok = await audio.start();
+  if (!ok) {
+    audio.flush();
+    updateMicButton("Mic unavailable");
+    addTranscript("Agent: microphone unavailable (needs HTTPS or localhost and permission)", "system");
+    return;
+  }
   updateMicButton();
+};
+updateMicButton();
+
+/* ---------- intent card ---------- */
+function formatList(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => (typeof item === "string" ? item : JSON.stringify(item))).join("\n");
+  }
+  return String(value);
 }
 
-ws.onopen = () => { statusEl.textContent = "connected"; };
-ws.onclose = () => { statusEl.textContent = "disconnected"; };
-ws.onerror = () => { statusEl.textContent = "connection error"; };
+function formatRegions(regions) {
+  if (regions == null) return "";
+  if (typeof regions === "string") return regions;
+  if (!Array.isArray(regions)) return JSON.stringify(regions, null, 2);
+  return regions.map((region) => {
+    if (region == null) return "";
+    if (typeof region === "string") return region;
+    if (typeof region !== "object") return String(region);
+    const name = region.name || region.label || region.title || "";
+    const box = region.box || region.region || region.bbox;
+    if (Array.isArray(box)) {
+      const nums = box.map((n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 100) / 100 : n));
+      return (name ? name + ": " : "") + "[" + nums.join(", ") + "]";
+    }
+    if (region.role) return (name ? name + ": " : "") + region.role;
+    return JSON.stringify(region);
+  }).join("\n");
+}
+
+function showCard(card) {
+  card = card || {};
+  $("cardPurpose").value = card.purpose || "";
+  $("cardRegions").value = formatRegions(card.regions);
+  $("cardConstraints").value = formatList(card.constraints);
+  $("cardDeliverable").value = card.deliverable || "";
+  $("cardAcceptance").value = formatList(card.acceptance);
+  cardEl.classList.remove("hidden");
+  setPanel(true);
+}
+
+$("cardClose").onclick = () => { cardEl.classList.add("hidden"); };
+$("cardCloseX").onclick = () => { cardEl.classList.add("hidden"); };
+
+/* ---------- typed speech + card request ---------- */
+const sayForm = $("sayForm");
+const sayInput = $("sayInput");
+
+function submitSay() {
+  const text = sayInput.value.trim();
+  if (!text) return;
+  sayInput.value = "";
+  audio.flush();  // barge-in: stop the agent's queued speech when the user speaks
+  addTranscript("You: " + text, "you");
+  send({ type: "speech", text: text, t: Date.now() / 1000 });
+}
+
+sayForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  submitSay();
+});
+
+sayInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    submitSay();
+  }
+});
+
+$("cardBtn").onclick = () => send({ type: "card_request" });
+
+/* ---------- websocket lifecycle ---------- */
+ws.onopen = () => {
+  statusEl.textContent = "connected";
+  setAgentState("connected", "on");
+};
+ws.onclose = () => {
+  statusEl.textContent = "disconnected";
+  setAgentState("offline", "warn");
+};
+ws.onerror = () => {
+  statusEl.textContent = "connection error";
+  setAgentState("error", "warn");
+};
 
 ws.onmessage = (ev) => {
   let msg;
   try { msg = JSON.parse(ev.data); } catch (e) { return; }
   switch (msg.type) {
     case "session":
-      statusEl.textContent = "session " + msg.id + " (" + msg.provider + ")";
+      statusEl.textContent = "session " + msg.id + " · " + msg.provider;
+      setAgentState(msg.provider === "openai_live" ? "live" : "connected", "live");
       break;
     case "annotate":
       ghost.add(msg);
@@ -80,37 +229,26 @@ ws.onmessage = (ev) => {
       ghost.remove(msg.id);
       break;
     case "say":
-      addTranscript("Agent: " + msg.text);
+      addTranscript("Agent: " + msg.text, "agent");
       break;
-    case "transcript":
-      addTranscript((msg.role === "user" ? "You: " : "Agent: ") + msg.delta);
+    case "transcript": {
+      const mine = msg.role === "user";
+      addTranscriptDelta(mine ? "You: " : "Agent: ", msg.delta || "", mine ? "you" : "agent");
       break;
+    }
     case "audio":
       audio.play(msg.data);
       break;
     case "card":
-      cardText.textContent = JSON.stringify(msg.card, null, 2);
-      cardOverlay.hidden = false;
+      showCard(msg.card);
       break;
   }
 };
 
-document.getElementById("hideGhost").onclick = () => {
-  const visible = ghost.toggle();
-  document.getElementById("hideGhost").textContent = visible ? "Hide agent layer" : "Show agent layer";
+/* ---------- test hook ---------- */
+window.__board = {
+  strokeCount: () => ink.strokes.length,
+  tool: () => ink.tool,
+  ghostVisible: () => ghost.visible,
+  transcript: () => transcriptEntries.map((e) => e.text),
 };
-document.getElementById("undo").onclick = () => ink.undo();
-document.getElementById("clear").onclick = () => ink.clearAll();
-document.getElementById("cardBtn").onclick = () => send({ type: "card_request" });
-document.getElementById("cardClose").onclick = () => { cardOverlay.hidden = true; };
-
-document.getElementById("sayForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = document.getElementById("sayInput");
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = "";
-  audio.flush();  // barge-in: stop the agent's queued speech when the user speaks
-  addTranscript("You: " + text);
-  send({ type: "speech", text: text, t: Date.now() / 1000 });
-});
