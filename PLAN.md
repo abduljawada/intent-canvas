@@ -16,7 +16,7 @@ Principles that drive the design: the board protocol is the real work, the model
 **Client (`static/`, vanilla JS, no build step)**
 - `ink.js`: pen/mouse strokes, pointer capture, touch ignored while the pen is down, stroke ids, bounding boxes, undo/erase.
 - `ghost.js`: the agent's layer. Renders labels, arrows and question bubbles anchored to regions. Any mark whose region's ink has changed since arrival is dropped (provisional marks).
-- `audio.js`: mic capture through an AudioWorklet, PCM streaming up, PCM playback queue down, barge-in that flushes the queue. Feature-flagged, because a duplex provider may not exist yet.
+- `audio.js`: mic capture, PCM streaming up, PCM playback queue down through one shared 24 kHz AudioContext, barge-in that flushes the queue and stops the current chunk.
 - `app.js`: websocket client, event dispatch, transcript strip, card overlay (edit, approve, discard).
 - `index.html` / `style.css`: full-bleed canvas, mobile-first.
 
@@ -34,7 +34,7 @@ Principles that drive the design: the board protocol is the real work, the model
 
 **Provider adapter (`providers/`)**
 - `mock.py`: no model. Rule-based: labels strokes by their shape, asks a question when a region looks ambiguous, produces a card from the region map. Lets the whole loop be tested with no API credit.
-- `openai_realtime.py`: duplex speech-to-speech over the OpenAI Realtime API websocket, with a tool schema for `annotate`, `ask`, `card`, and ink/view context injected as messages. Optional.
+- `openai_live.py`: GPT-Live (`gpt-live-1.2`) duplex speech-to-speech over the OpenAI Live API websocket (`wss://api.openai.com/v1/live/sessions`), with Responses delegation and an `annotate` function tool. The single live voice provider. Needs OpenAI credit; the board runs without it on `mock` or `text`.
 - `text.py`: text-only model fallback (any OpenAI-compatible endpoint), transcript and board state in, annotation JSON out.
 
 ## 3. Protocol v0
@@ -56,7 +56,7 @@ Bridge with the board model plus `providers/text.py`; typed input as speech; ann
 Done when: a generic dashboard sketch yields a correct card within a few minutes and one correction.
 
 **M3: duplex audio**
-AudioWorklet capture/playback, barge-in, and `providers/openai_realtime.py` (or another provider).
+Audio capture/playback, barge-in, and `providers/openai_live.py` (GPT-Live).
 Done when: you can talk and draw at once and interrupt it mid-sentence.
 
 **M4: hop on, hop off**
@@ -74,7 +74,7 @@ Replay UI, per-project memory (later), multi-user (parked), performance on the S
 
 ## 6. Risks
 
-- **Realtime provider**: OpenAI credit is out and no other speech-to-speech key exists here. The board is fully buildable with `mock` and `text` providers; the speech layer waits for a provider or a local GPU.
+- **Live provider**: OpenAI credit is out and no other speech-to-speech key exists here. The board is fully buildable with `mock` and `text` providers; the speech layer waits for a provider or a local GPU.
 - **Mic over LAN**: needs HTTPS on the tablet, or a tunnel.
 - **Latency**: the Pi is a relay, not an inference box.
 - **Pen feel**: pressure and palm rejection on the Surface need testing early.

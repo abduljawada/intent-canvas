@@ -51,13 +51,26 @@ class Bridge:
             self.transcript.append(str(event.get("text", "")))
         return out
 
+    def _allocate_annotation_id(self) -> int:
+        aid = self.next_annotation_id
+        self.next_annotation_id += 1
+        return aid
+
+    def register_annotation(self, msg: dict) -> dict:
+        """Give an annotate message a unique id and register it in the ghost layer model.
+
+        Used by live providers that emit annotations directly from their event pump,
+        so provider-generated and bridge-generated ids share one sequence.
+        """
+        msg = dict(msg)
+        aid = self._allocate_annotation_id()
+        msg["id"] = aid
+        self.annotations[aid] = msg
+        return msg
+
     def _finalize(self, msg: dict) -> dict:
         if msg.get("type") == "annotate":
-            aid = self.next_annotation_id
-            self.next_annotation_id += 1
-            msg = dict(msg)
-            msg["id"] = aid
-            self.annotations[aid] = msg
+            msg = self.register_annotation(msg)
         return msg
 
     def guess_shape(self, box) -> str:

@@ -30,6 +30,37 @@ const ink = new InkBoard(
 );
 
 const audio = new DuplexAudio(send);
+const micBtn = document.getElementById("micBtn");
+
+function updateMicButton() {
+  if (!micBtn) return;
+  if (audio.enabled) {
+    micBtn.textContent = "Mic on";
+  } else {
+    micBtn.textContent = "Mic off";
+  }
+}
+
+if (micBtn) {
+  micBtn.onclick = async () => {
+    if (audio.enabled) {
+      audio.stop();
+      audio.flush();
+      updateMicButton();
+      return;
+    }
+    micBtn.textContent = "Mic starting...";
+    const ok = await audio.start();
+    if (!ok) {
+      audio.flush();
+      micBtn.textContent = "Mic unavailable";
+      addTranscript("Agent: microphone unavailable (needs HTTPS or localhost and permission)");
+      return;
+    }
+    updateMicButton();
+  };
+  updateMicButton();
+}
 
 ws.onopen = () => { statusEl.textContent = "connected"; };
 ws.onclose = () => { statusEl.textContent = "disconnected"; };
@@ -79,6 +110,7 @@ document.getElementById("sayForm").addEventListener("submit", (e) => {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
+  audio.flush();  // barge-in: stop the agent's queued speech when the user speaks
   addTranscript("You: " + text);
   send({ type: "speech", text: text, t: Date.now() / 1000 });
 });

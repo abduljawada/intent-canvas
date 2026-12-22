@@ -33,9 +33,6 @@ def make_provider(args):
     if args.provider == "openai_live":
         from providers.openai_live import OpenAILiveProvider
         return OpenAILiveProvider(model=args.model or "gpt-live-1.2", api_key_env=args.api_key_env or "OPENAI_API_KEY")
-    if args.provider == "openai_realtime":
-        from providers.openai_realtime import OpenAIRealtimeProvider
-        return OpenAIRealtimeProvider(model=args.model or "gpt-realtime", api_key_env=args.api_key_env or "OPENAI_API_KEY")
     raise SystemExit("unknown provider: " + args.provider)
 
 
@@ -64,12 +61,15 @@ async def process_request(connection, request):
     return http_response(200, "OK", resolved.read_bytes(), ctype or "application/octet-stream")
 
 
-def make_handler(provider):
+def make_handler(provider_factory):
     async def handle_client(websocket):
         session_id = uuid.uuid4().hex[:12]
         SESSIONS.mkdir(parents=True, exist_ok=True)
         log_path = SESSIONS / (session_id + ".jsonl")
+        provider = provider_factory()
         bridge = Bridge(provider)
+        if hasattr(provider, "attach_bridge"):
+            provider.attach_bridge(bridge)
         live = None
 
         def log(direction, msg):
@@ -80,7 +80,7 @@ def make_handler(provider):
             log("out", msg)
             await websocket.send(json.dumps(msg))
 
-        if provider.name in ("openai_live", "openai_realtime"):
+        if provider.name == "openai_live":
             try:
                 live = provider
                 await live.connect(send)
@@ -123,7 +123,7 @@ def main():
     parser = argparse.ArgumentParser(description="Hermes Board server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8780)
-    parser.add_argument("--provider", default="mock", choices=["mock", "text", "openai_realtime", "openai_live"])
+    parser.add_argument("--provider", default="mock", choices=["mock", "text", "openai_live"])
     parser.add_argument("--model", default="")
     parser.add_argument("--base-url", default="")
     parser.add_argument("--api-key-env", default="")
@@ -131,7 +131,7 @@ def main():
     provider = make_provider(args)
 
     async def run():
-        async with serve(make_handler(provider), args.host, args.port, process_request=process_request):
+        async with serve(make_handler(lambda: make_provider(args)), args.host, args.port, process_request=process_request):
             print("Hermes Board on http://%s:%d (provider: %s)" % (args.host, args.port, provider.name), flush=True)
             await asyncio.Future()
 

@@ -19,7 +19,7 @@ Decisions: `/home/ahmed/files/collaborative-board-decisions.md`. Wire format: `p
 
 - `server.py`: serves the UI, hosts the `/ws` endpoint, relays events, logs the session to `sessions/<id>.jsonl`.
 - `bridge.py`: the agent side of the protocol - board model, region map, annotation lifecycle.
-- `providers/`: swappable intelligence. `mock.py` needs no model; `openai_realtime.py` is the GPT Realtime (OpenAI Realtime API) adapter, the default realtime target; `openai_live.py` is the GPT-Live adapter; `text.py` is an OpenAI-compatible text fallback.
+- `providers/`: swappable intelligence. `mock.py` needs no model; `openai_live.py` is the GPT-Live (`gpt-live-1.2`) adapter and the board's single live voice provider; `text.py` is an OpenAI-compatible text fallback.
 - `static/`: the board - ink layer, ghost layer, transcript strip, card overlay.
 - `scripts/` or `tests/`: end-to-end protocol test.
 
@@ -30,6 +30,17 @@ cd /mnt/ssd/projects/hermes-board
 .venv/bin/python server.py --host 0.0.0.0 --port 8780 --provider mock
 ```
 
-`--provider openai_realtime` uses the OpenAI Realtime API (`wss://api.openai.com/v1/realtime`),
-reading the key from `OPENAI_API_KEY` (or the env file). It is not a hard dependency: the server runs
-with `mock` or `text` without any OpenAI credit.
+`--provider openai_live` uses GPT-Live (`gpt-live-1.2`) over the OpenAI Live API
+(`wss://api.openai.com/v1/live/sessions`), reading the key from `OPENAI_API_KEY` (or the env file).
+It is not a hard dependency: the server runs with `mock` or `text` without any OpenAI credit.
+In the browser, the "Mic off/on" button starts and stops duplex microphone capture; it needs HTTPS or
+localhost and a permission grant. Typed speech or turning the mic off flushes the agent's queued voice
+(barge-in).
+
+Tests:
+
+```bash
+.venv/bin/python -m unittest tests/test_openai_live.py -v
+# with server.py --provider mock --host 127.0.0.1 --port 8780 running:
+.venv/bin/python tests/protocol_test.py
+```
