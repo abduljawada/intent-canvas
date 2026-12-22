@@ -20,7 +20,7 @@ Decisions: `/home/ahmed/files/collaborative-board-decisions.md`. Wire format: `p
 - `server.py`: serves the UI, hosts the `/ws` endpoint, relays events, logs the session to `sessions/<id>.jsonl`.
 - `bridge.py`: the agent side of the protocol - board model, region map, annotation lifecycle.
 - `providers/`: swappable intelligence. `mock.py` needs no model; `openai_live.py` is the GPT-Live (`gpt-live-1.2`) adapter and the board's single live voice provider; `text.py` is an OpenAI-compatible text fallback.
-- `static/`: the board UI - full-bleed dot-grid white canvas, ink + ghost layers, floating bottom toolbar (Pen, Eraser, Undo, Clear, Mic), collapsible Assistant panel with one editable transcript/typing field and Make card, and the editable Intent Card.
+- `static/`: the board UI - a voice-only whiteboard: full-bleed dot-grid white canvas, ink + ghost layers, and one floating bottom toolbar (Pen, Eraser, Undo, Clear, Mic, Layer). There is no text chat UI, transcript box, typing field or intent card in the browser; incoming `say`/`transcript`/`card` messages are accepted and ignored.
 - `scripts/` or `tests/`: end-to-end protocol test.
 
 ## Run
@@ -33,14 +33,20 @@ cd /mnt/ssd/projects/hermes-board
 `--provider openai_live` uses GPT-Live (`gpt-live-1.2`) over the OpenAI Live API
 (`wss://api.openai.com/v1/live/sessions`), reading the key from `OPENAI_API_KEY` (or the env file).
 It is not a hard dependency: the server runs with `mock` or `text` without any OpenAI credit.
-In the browser, the floating bottom toolbar's "Mic off/on" button starts and stops duplex
-microphone capture; it needs HTTPS or localhost and a permission grant. Typed speech or turning
-the mic off flushes the agent's queued voice (barge-in). The Assistant panel (top-right ☰ toggle)
-holds one editable transcript/typing field (incoming speech and transcription stream into it; type
-your reply after the transcript and press Enter to send, or Shift+Enter for a newline) plus the Send
-and Make card buttons; the Intent Card stacks underneath it, and the
-header "Layer on/off" toggle hides or shows the agent's ghost layer. Pen and Eraser act on your
-ink only; Eraser hit-tests strokes and sends `ink_erase` for each one it removes.
+The browser UI is voice-only: you talk to the agent with the microphone, hear it, and see its
+annotations on the canvas. The floating bottom toolbar is the whole control surface, with
+icon-only buttons (each with a `title` and `aria-label`):
+- **Pen** and **Eraser** act on your ink only; Eraser hit-tests strokes and sends `ink_erase` for
+  each one it removes.
+- **Undo** removes your last stroke; **Clear** removes all of them.
+- **Mic** starts and stops duplex microphone capture (`DuplexAudio`); it needs HTTPS or localhost
+  and a permission grant, highlights while active, flashes an error state if capture fails, and
+  flushes the agent's queued voice on stop (barge-in). There is no text label.
+- **Layer** shows or hides the agent's ghost annotation layer (`aria-pressed`).
+
+The HUD keeps only the "Hermes Board" wordmark and a small connection state dot (green connected,
+accent for live voice, red disconnected). Text messages from the server (`say`, `transcript`,
+`card`) are accepted without errors and are not rendered.
 
 Tests:
 
