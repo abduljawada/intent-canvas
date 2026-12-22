@@ -1,0 +1,96 @@
+:root {
+  --bg: #f5f5f2;
+  --surface: #ffffff;
+  --ink: #1f1f1f;
+  --muted: #5c5c57;
+  --line: #e2e2de;
+  --accent: #5b5fc7;
+  --accent-soft: rgba(91, 95, 199, .1);
+  --danger: #d93025;
+  --danger-soft: rgba(217, 48, 37, .12);
+  --ok: #2e9e5b;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .12);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  overflow: hidden;
+  font: 14px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+main { position: fixed; inset: 0; }
+.hidden { display: none !important; }
+
+/* ---------- full-bleed white canvas ---------- */
+#canvasWrap {
+  position: absolute; inset: 0; overflow: hidden; touch-action: none;
+  background-color: #ffffff;
+  background-image: radial-gradient(circle, rgba(31, 31, 31, .07) 1px, transparent 1.2px);
+  background-size: 26px 26px;
+}
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#ink { cursor: crosshair; }
+#ghost { pointer-events: none; }
+
+/* ---------- corner HUD ---------- */
+.hud {
+  position: absolute; top: 16px; left: 18px; z-index: 4;
+  display: flex; align-items: center; gap: 9px; pointer-events: none;
+}
+.brand { font-weight: 700; letter-spacing: .3px; color: #2b2b2b; }
+.statusDot {
+  display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--muted); box-shadow: 0 0 0 3px rgba(92, 92, 87, .12);
+  transition: background .2s ease, box-shadow .2s ease;
+}
+.statusDot.connected { background: var(--ok); box-shadow: 0 0 0 3px rgba(46, 158, 91, .16); }
+.statusDot.live { background: var(--accent); box-shadow: 0 0 0 3px rgba(91, 95, 199, .18); }
+.statusDot.disconnected { background: var(--danger); box-shadow: 0 0 0 3px rgba(217, 48, 37, .16); }
+.statusDot.error { background: var(--danger); box-shadow: 0 0 0 3px rgba(217, 48, 37, .24); }
+
+/* ---------- floating bottom toolbar ---------- */
+.toolbar {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  z-index: 10; display: flex; align-items: center; gap: 3px;
+  padding: 7px 8px; border-radius: 18px;
+  background: rgba(255, 255, 255, .96); backdrop-filter: blur(16px);
+  border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.tool {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; padding: 0; border-radius: 12px;
+  background: transparent; border: 1px solid transparent;
+  color: var(--muted); cursor: pointer;
+  font: inherit;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.tool svg { width: 21px; height: 21px; display: block; }
+.tool:hover { background: #f0f0ee; color: var(--ink); }
+.tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tool.active { color: var(--accent); background: var(--accent-soft); border-color: rgba(91, 95, 199, .35); }
+.tool.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+.tool.on:hover { background: #4d51b5; color: #fff; }
+.tool.starting { color: var(--accent); background: var(--accent-soft); border-color: rgba(91, 95, 199, .35); animation: toolPulse 0.9s ease-in-out infinite; }
+.tool.error { color: #fff; background: var(--danger); border-color: var(--danger); animation: toolFlash 0.25s ease-in-out 3; }
+.penDot {
+  position: absolute; right: 8px; bottom: 8px;
+  width: 8px; height: 8px; border-radius: 2px; background: #1f1f1f;
+}
+.tool.active .penDot { background: var(--accent); }
+.toolbar .divider { width: 1px; height: 26px; background: var(--line); margin: 0 4px; }
+@keyframes toolPulse { 50% { opacity: .55; } }
+@keyframes toolFlash { 50% { background: var(--danger-soft); color: var(--danger); } }
+
+/* ---------- small screens ---------- */
+@media (max-width: 640px) {
+  .hud { left: 12px; }
+  .toolbar { bottom: 10px; padding: 6px 6px; gap: 2px; }
+  .tool { width: 42px; height: 42px; border-radius: 11px; }
+  .tool svg { width: 20px; height: 20px; }
+  .toolbar .divider { margin: 0 3px; }
+}
+@media (max-height: 420px) {
+  .toolbar { bottom: 8px; }
+}

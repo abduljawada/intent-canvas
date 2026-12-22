@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Hermes Board</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <div id="canvasWrap">
+      <canvas id="ink" aria-label="Your sketch"></canvas>
+      <canvas id="ghost" aria-hidden="true"></canvas>
+
+      <div class="hud">
+        <span class="brand">Hermes Board</span>
+        <span id="statusDot" class="statusDot" role="status" aria-label="Connecting"></span>
+      </div>
+
+      <div id="toolbar" class="toolbar" role="toolbar" aria-label="Whiteboard tools">
+        <button id="penTool" type="button" class="tool active" title="Pen" aria-label="Pen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l3.2-.8L18.6 7.8a2 2 0 0 0 0-2.8l-.6-.6a2 2 0 0 0-2.8 0L3.8 15.8 3 19z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+          <i class="penDot" aria-hidden="true"></i>
+        </button>
+        <button id="eraserTool" type="button" class="tool" title="Eraser" aria-label="Eraser">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5H20M6.2 16.8l-2.4-2.4a1.8 1.8 0 0 1 0-2.5l7.6-7.6a1.8 1.8 0 0 1 2.5 0l3.6 3.6a1.8 1.8 0 0 1 0 2.5l-6.4 6.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="undo" type="button" class="tool" title="Undo" aria-label="Undo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7H5v-4M5.5 7.5A8 8 0 1 1 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="clear" type="button" class="tool" title="Clear" aria-label="Clear">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
+        <button id="micBtn" type="button" class="tool" title="Start microphone" aria-label="Start microphone" aria-pressed="false">
+          <svg id="micOffIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <svg id="micOnIcon" class="hidden" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6M18.5 4.5a4 4 0 0 1 0 5M21 2.5a7 7 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+        <button id="layerBtn" type="button" class="tool active" title="Hide agent layer" aria-label="Hide agent layer" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path id="layerSlash" class="hidden" d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </main>
+  <script src="/ink.js"></script>
+  <script src="/ghost.js"></script>
+  <script src="/audio.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
